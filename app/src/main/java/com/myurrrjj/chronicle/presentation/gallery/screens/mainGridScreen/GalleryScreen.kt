@@ -75,7 +75,7 @@ fun GalleryScreen(
     onRequestPermission: () -> Unit
 ) {
     val gridCacheWindow = remember{
-        LazyLayoutCacheWindow(aheadFraction = .25f, behindFraction = .1f)
+        LazyLayoutCacheWindow(aheadFraction = .1f, behindFraction = 0f)
 
     }
     val gridState = rememberLazyGridState(cacheWindow =gridCacheWindow)

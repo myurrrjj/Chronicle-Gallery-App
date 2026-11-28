@@ -73,12 +73,19 @@ fun UniversalMediaGrid(
             availableWidthDp = availableWidthDp,
             minCellDp = currentViewMode.minCellSizeDp.dp,
             spacingDp = spacing
+        ).coerceAtMost(
+            if (currentViewMode.isMicroCell) 128
+            else ThumbnailSizes.MAX_EDGE
         )
     }
 
 
     val isDense = currentViewMode.isDense
     val isMicroCell = currentViewMode.isMicroCell
+    val isGridScrolling = remember(gridState) {
+        { gridState.isScrollInProgress }
+    }
+
     val transitionActive = !isDense && sharedTransitionScope.isTransitionActive
     val selectionNumbers = remember(groupedMedia,selectedMediaIds,selectionMode){
         if (!selectionMode || selectedMediaIds.isEmpty()){
@@ -153,6 +160,7 @@ fun UniversalMediaGrid(
                     val isAlbumCoverTarget = itemId == openedAlbumCoverId
 
                     MediaItemCard(
+                        isGridScrolling = if (isMicroCell) isGridScrolling else null,
                         isDense = isDense,
                         isMicroCell = isMicroCell,
                         decodePx = decodePx,

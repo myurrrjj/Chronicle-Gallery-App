@@ -65,16 +65,23 @@ fun SharedTransitionScope.GalleryBottomBar(
         contentAlignment = if (layout.useNavigationRail) Alignment.CenterStart else Alignment.BottomCenter,
         modifier = modifier
             .fillMaxSize()
-            .renderInSharedTransitionScopeOverlay(2f)
+//            .renderInSharedTransitionScopeOverlay(2f)
             .then(if (layout.useNavigationRail) Modifier else Modifier.navigationBarsPadding())
-            .graphicsLayer {
-                translationY = barOffset.toPx()
-                alpha = barAlpha
-            }
+//            .graphicsLayer {
+//                translationY = barOffset.toPx()
+//                alpha = barAlpha
+//            }
             .zIndex(1f)
     ) {
         AnimatedContent(
-            targetState = selectionMode to layout.useNavigationRail, label = "BottomBarSwap"
+            targetState = selectionMode to layout.useNavigationRail,
+            modifier = Modifier
+                .renderInSharedTransitionScopeOverlay(2f)
+                .graphicsLayer {
+                    translationY = barOffset.toPx()
+                    alpha = barAlpha
+                },
+            label = "BottomBarSwap"
         ) { (isSelectionMode, isRail) ->
             if (isSelectionMode) {
                 val selectedMedia = remember(masterMediaList, selectedMediaIds) {

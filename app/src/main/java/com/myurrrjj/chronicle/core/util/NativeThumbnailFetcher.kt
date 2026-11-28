@@ -13,6 +13,7 @@ import android.os.Process
 import android.os.Trace
 import android.provider.MediaStore
 import android.util.Size
+import androidx.annotation.RequiresApi
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.scale
 import coil.ImageLoader
@@ -25,6 +26,7 @@ import coil.size.pxOrElse
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -65,8 +67,7 @@ private class LifoSemaphore(private val maxPermits: Int) {
                 }
             }
             if (acquiredImmediately) {
-                @Suppress("DEPRECATION")
-                cont.resume(Unit) { release() }
+                @Suppress("DEPRECATION") cont.resume(Unit) { release() }
                 return@suspendCancellableCoroutine
             }
             cont.invokeOnCancellation {
@@ -90,8 +91,7 @@ private class LifoSemaphore(private val maxPermits: Int) {
                 candidate
             }
             if (next.isActive) {
-                @Suppress("DEPRECATION")
-                next.resume(Unit) { release() }
+                @Suppress("DEPRECATION") next.resume(Unit) { release() }
                 return
             }
         }
@@ -103,10 +103,15 @@ class NativeThumbnailFetcher(
     private val context: Context,
     private val isVideo: Boolean,
     private val target: Size,
-    private val useRgb565: Boolean
+    private val useRgb565: Boolean,
+    private val isGridScrolling: (() -> Boolean)? = null
+
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult? {
+//        if (isGridScrolling?.invoke() == true) {
+//            delay(40)
+//        }
         return THUMBNAIL_SEMAPHORE.withPermit {
             withContext(THUMBNAIL_DISPATCHER) {
                 fetchThumbnail()
@@ -114,23 +119,40 @@ class NativeThumbnailFetcher(
         }
     }
 
-    private suspend fun fetchThumbnail(): FetchResult? {
-        coroutineContext.ensureActive()
-        val signal = CancellationSignal()
-        val registration = coroutineContext.job.invokeOnCompletion { cause ->
-            if (cause != null) {
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private suspend fun loadThumbnailCancellable(): Bitmap =
+        suspendCancellableCoroutine { continuation ->
+            val signal = CancellationSignal()
+            continuation.invokeOnCancellation {
                 signal.cancel()
             }
+            if (!continuation.isActive) {
+                return@suspendCancellableCoroutine
+            }
+            try {
+                val bitmap = context.contentResolver.loadThumbnail(
+                    uri, target, signal
+                )
+                continuation.resume(bitmap) { _, cancelledBitmap, _ ->
+                    cancelledBitmap.recycle()
+                }
+            } catch (e: Exception) {
+                continuation.resumeWith(Result.failure(e))
+            }
         }
+
+    private suspend fun fetchThumbnail(): FetchResult? {
+        coroutineContext.ensureActive()
+
         try {
             Trace.beginSection("thumb:load")
+
             val rawBitmap = try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    context.contentResolver.loadThumbnail(
-                        uri, target, signal
-                    )
+                    loadThumbnailCancellable()
                 } else {
                     val id = uri.lastPathSegment?.toLongOrNull() ?: return null
+
                     @Suppress("DEPRECATION") if (isVideo) {
                         MediaStore.Video.Thumbnails.getThumbnail(
                             context.contentResolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null
@@ -148,9 +170,14 @@ class NativeThumbnailFetcher(
                 Trace.endSection()
             } ?: return null
 
-            coroutineContext.ensureActive()
+            if (!coroutineContext.job.isActive) {
+                rawBitmap.recycle()
+                coroutineContext.ensureActive()
+            }
 
-            val finalBitmap = normalizeBitmapSize(rawBitmap, target.width, target.height, useRgb565)
+            val finalBitmap = normalizeBitmapSize(
+                rawBitmap, target.width, target.height, useRgb565
+            )
 
             return DrawableResult(
                 drawable = finalBitmap.toDrawable(context.resources),
@@ -158,21 +185,18 @@ class NativeThumbnailFetcher(
                 dataSource = DataSource.DISK
             )
         } catch (e: OperationCanceledException) {
-            throw CancellationException("Thumbnail load cancelled for $uri", e)
+            throw CancellationException(
+                "Thumbnail load cancelled for $uri", e
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             return null
-        } finally {
-            registration.dispose()
         }
     }
 
     private fun normalizeBitmapSize(
-        source: Bitmap,
-        targetW: Int,
-        targetH: Int,
-        useRgb565: Boolean
+        source: Bitmap, targetW: Int, targetH: Int, useRgb565: Boolean
     ): Bitmap {
         val srcW = source.width
         val srcH = source.height
@@ -227,7 +251,10 @@ class NativeThumbnailFetcher(
             val h = options.size.height.pxOrElse { ThumbnailSizes.MAX_EDGE }
                 .coerceIn(1, ThumbnailSizes.MAX_EDGE)
             val useRgb565 = options.config == Bitmap.Config.RGB_565
-            return NativeThumbnailFetcher(data, context, data.isVideoUri(), Size(w, h), useRgb565)
+            val scrollCheck = options.parameters.value<() -> Boolean>("scroll_check")
+            return NativeThumbnailFetcher(
+                data, context, data.isVideoUri(), Size(w, h), useRgb565, scrollCheck
+            )
         }
     }
 
@@ -248,6 +275,7 @@ class NativeThumbnailFetcher(
                 }
             }.asCoroutineDispatcher()
     }
+
 }
 
 private fun Uri.isVideoUri() = pathSegments.contains("video")

@@ -54,37 +54,45 @@ android {
     }
 
     buildTypes {
-
-        create("buildPhase") {
-            initWith(buildTypes.getByName("release"))
-            applicationIdSuffix = ".testRelease"
-            matchingFallbacks += listOf("release")
-            isDebuggable = false
-            signingConfig = signingConfigs.getByName("release")
-
-        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+
             signingConfig = signingConfigs.getByName("release")
             isDebuggable = false
-//            applicationIdSuffix = ".testRelease"
         }
-        debug {
-            applicationIdSuffix = ".debug"
-        }
-        create("benchmark") {
-            initWith(buildTypes.getByName("release"))
+
+        create("buildPhase") {
+            initWith(getByName("release"))
+
+            isMinifyEnabled = true
+            isShrinkResources = true
             applicationIdSuffix = ".testRelease"
             matchingFallbacks += listOf("release")
             isDebuggable = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+
+        create("benchmark") {
+            initWith(getByName("release"))
+
+            isMinifyEnabled = true
+            isShrinkResources = true
+            applicationIdSuffix = ".testRelease"
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+
+        debug {
+            applicationIdSuffix = ".debug"
         }
     }
-
 //    composeCompiler {
 //        reportsDestination = layout.buildDirectory.dir("compose_compiler")
 //        metricsDestination = layout.buildDirectory.dir("compose_compiler")

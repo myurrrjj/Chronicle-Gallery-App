@@ -6,9 +6,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -45,6 +42,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -78,12 +76,17 @@ fun MediaItemCard(
     albumAnimatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
     selectionNumber: Int? = null,
-    isRangeStart: Boolean = false
+    isRangeStart: Boolean = false,
+    isGridScrolling: (() -> Boolean)? = null
 ) {
     val context = LocalContext.current
     val mediaId = media.id
-    val imageRequest = remember(media.uriString, decodePx, isSharedTarget, isMicroCell) {
-        val thumbKey = ThumbnailSizes.cacheKey(media.uriString, decodePx, rgb565 = isMicroCell)
+    val imageRequest = remember(
+        media.uriString, decodePx, isSharedTarget, isMicroCell, isGridScrolling, isAlbumCoverTarget
+    ) {
+        val thumbKey = ThumbnailSizes.cacheKey(
+            media.uriString, decodePx, rgb565 = isMicroCell
+        )
         val fullKey = if (isSharedTarget) ThumbnailSizes.fullCacheKey(media.uriString) else null
         val hasFullInCache =
             fullKey != null && context.imageLoader.memoryCache?.get(MemoryCache.Key(fullKey)) != null
@@ -92,9 +95,18 @@ fun MediaItemCard(
             ImageRequest.Builder(context).data(media.uriString).memoryCacheKey(fullKey)
                 .placeholderMemoryCacheKey(thumbKey).build()
         } else {
-            ImageRequest.Builder(context).data(media.uriString).size(decodePx)
-                .bitmapConfig(if (isMicroCell) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
-                .memoryCacheKey(thumbKey).setParameter("is_thumbnail", true).build()
+            ImageRequest.Builder(context).data(media.uriString).size(decodePx).bitmapConfig(
+                if (isMicroCell) Bitmap.Config.RGB_565
+                else Bitmap.Config.ARGB_8888
+            ).memoryCacheKey(thumbKey).setParameter("is_thumbnail", true)
+                .setParameter(
+                    "scroll_check",
+                    if (!isSharedTarget && !isAlbumCoverTarget)
+                        isGridScrolling
+                    else null,
+                    memoryCacheKey = null
+                )
+                .build()
         }
     }
 
@@ -127,8 +139,8 @@ fun MediaItemCard(
     val indication = if (isMicroCell) null else LocalIndication.current
 
     with(sharedTransitionScope) {
-        Box(
-            modifier = modifier
+        val cellModifier =
+            modifier
                 .aspectRatio(1f)
                 .then(if (transitionActive) Modifier.zIndex(1f) else Modifier)
                 .then(if (isMicroCell) Modifier else Modifier.clip(CardCornerShape))
@@ -139,28 +151,38 @@ fun MediaItemCard(
                 )
                 .then(
                     if (selectionMode) {
-                        Modifier.semantics {
-                            selected = isSelected
+                    Modifier.semantics {
+                        selected = isSelected
 
-                            stateDescription = when {
-                                isRangeStart -> "Range start, selected"
-                                isSelected && selectionNumber != null ->
-                                    "Selected, number $selectionNumber"
-                                isSelected -> "Selected"
-                                else -> "Not selected"
-                            }
+                        stateDescription = when {
+                            isRangeStart -> "Range start, selected"
+                            isSelected && selectionNumber != null -> "Selected, number $selectionNumber"
+
+                            isSelected -> "Selected"
+                            else -> "Not selected"
                         }
-                    } else {
-                        Modifier
                     }
-                )
+                } else {
+                    Modifier
+                })
                 .combinedClickable(
                     interactionSource = null,
                     indication = indication,
                     onClick = clickHandler,
                     onLongClick = longClickHandler
                 )
-        ) {
+
+        if (isMicroCell && !media.isVideo && !selectionMode && !isSharedTarget && !isAlbumCoverTarget) {
+            Image(
+                painter = painter,
+                contentDescription = media.name,
+                contentScale = ContentScale.Crop,
+                modifier = cellModifier
+            )
+            return@with
+        }
+
+        Box(modifier = cellModifier) {
             var imageModifier: Modifier = Modifier.fillMaxSize()
             if (isSharedTarget) {
                 imageModifier = imageModifier.sharedElement(
@@ -335,7 +357,8 @@ fun MediaItemCard(
                             .size(24.dp)
                     )
                 }
-            }        }
+            }
+        }
     }
 }
 
