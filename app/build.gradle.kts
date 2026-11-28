@@ -41,8 +41,8 @@ android {
         applicationId = "com.myurrrjj.chronicle"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.4"
+        versionCode = 5
+        versionName = "1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -55,6 +55,14 @@ android {
 
     buildTypes {
 
+        create("buildPhase") {
+            initWith(buildTypes.getByName("release"))
+            applicationIdSuffix = ".testRelease"
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("release")
+
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -64,7 +72,7 @@ android {
             )
             signingConfig = signingConfigs.getByName("release")
             isDebuggable = false
-            applicationIdSuffix = ".testRelease"
+//            applicationIdSuffix = ".testRelease"
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -158,11 +166,11 @@ dependencies {
     implementation(libs.maplibre.compose)
     runtimeOnly(libs.maplibre.compose.runtime.opengl)
     implementation(libs.subsampling.scale.image.view)
-
-    implementation(libs.tensorflow.lite)
-    implementation(libs.tensorflow.lite.gpu)
-    implementation(libs.tensorflow.lite.gpu.api)
-    implementation(libs.tensorflow.lite.support)
+    implementation(libs.litert)
+//    implementation(libs.tensorflow.lite)
+//    implementation(libs.tensorflow.lite.gpu)
+//    implementation(libs.tensorflow.lite.gpu.api)
+//    implementation(libs.tensorflow.lite.support)
     implementation(libs.mlkit.face.detection)
     implementation(libs.smile.core)
 

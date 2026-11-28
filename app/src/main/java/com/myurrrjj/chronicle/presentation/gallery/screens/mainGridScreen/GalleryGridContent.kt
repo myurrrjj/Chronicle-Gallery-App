@@ -293,6 +293,7 @@ fun SharedTransitionScope.GalleryGridContent(
                                         gridState = gridState,
                                         selectionMode = interactionState.selectionMode,
                                         selectedMediaIds = interactionState.selectedMediaIds,
+                                        rangeStartMediaId = interactionState.rangeStartMediaId,
                                         onMediaClick = { onEvent(GalleryEvent.MediaClicked(it)) },
                                         onToggleSelection = {
                                             onEvent(

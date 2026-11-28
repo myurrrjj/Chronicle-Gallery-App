@@ -25,7 +25,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +71,7 @@ fun SharedTransitionScope.PersonDetailView(
     modifier: Modifier = Modifier,
     contentBottomPadding: Dp = 0.dp,
     activeSharedMediaId: Long? = null,
+    rangeStartMediaId: Long?= null,
 
     ) {
     var showEditDialog by remember { mutableStateOf(false) }
@@ -150,7 +150,7 @@ fun SharedTransitionScope.PersonDetailView(
             albumAnimatedVisibilityScope = personAnimatedVisibilityScope,
             modifier = Modifier.weight(1f),
             contentBottomPadding = contentBottomPadding, activeSharedMediaId = activeSharedMediaId
-
+                   , rangeStartMediaId = rangeStartMediaId,
         )
     }
 }

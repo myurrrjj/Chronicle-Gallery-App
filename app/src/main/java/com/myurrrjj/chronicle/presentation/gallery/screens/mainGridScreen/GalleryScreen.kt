@@ -4,7 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,23 +85,52 @@ fun GalleryScreen(
     val contentState = state.contentState
     val configState = state.configState
     val interactionState = state.interactionState
+//    val isViewingMedia =
+//        interactionState.openedAlbum != null ||
+//                interactionState.openedPersonCluster != null ||
+//                when (interactionState.selectedTab) {
+//                    GalleryTab.ALL -> true
+//                    GalleryTab.VIDEOS -> true
+//                    GalleryTab.ALBUMS -> false
+//                    GalleryTab.OTHERS ->
+//                        interactionState.othersSelection ==
+//                                OthersSelection.FAVOURITES
+//                }
+
+    val totalSelectableCount = remember(contentState.groupedMedia) {
+        contentState.groupedMedia.values.sumOf { it.size }
+    }
+
+//    val canSelectMedia =
+//        configState.hasPermission &&
+//                !configState.isLoading &&
+//                isViewingMedia &&
+//                totalSelectableCount > 0
+
+
 
     val layout = rememberWindowLayout()
 
     var bottomBarSize by remember { mutableStateOf(IntSize.Zero) }
-    var maxTopBarHeightPx by remember { mutableIntStateOf(0) }
-
+    var selectionControlsHeightPx by remember {
+        mutableIntStateOf(0)
+    }
     val density = LocalDensity.current
     val bottomBarHeight = with(density) { bottomBarSize.height.toDp() }
     val bottomBarWidth = with(density) { bottomBarSize.width.toDp() }
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val topBarHeightDp = if (maxTopBarHeightPx > 0) {
-        with(density) { maxTopBarHeightPx.toDp() }
-    } else {
-        statusBarInset + 64.dp
+    val topBarHeightDp =
+        TopAppBarDefaults.windowInsets
+            .asPaddingValues()
+            .calculateTopPadding() +
+                TopAppBarDefaults.TopAppBarExpandedHeight
+
+    val selectionControlsHeightDp = with(density) {
+        selectionControlsHeightPx.toDp()
     }
-    val contentTopPadding = topBarHeightDp + 8.dp
+
+    val contentTopPadding =
+        topBarHeightDp + selectionControlsHeightDp + 8.dp
 
     val contentBottomPadding = if (layout.useNavigationRail) {
         navigationBarInset + 16.dp
@@ -121,12 +154,64 @@ fun GalleryScreen(
             viewModel.setEvent(GalleryEvent.ClosePerson)
         }
     }
-    val scrollBehaviour = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    val topBarState = rememberTopAppBarState()
+
+    val keepTopBarPinned =
+        interactionState.selectionMode ||
+                selectionControlsHeightPx > 0
+
+    val currentPinState by rememberUpdatedState(
+        keepTopBarPinned
+    )
+
+    val normalScrollBehaviour =
+        TopAppBarDefaults.enterAlwaysScrollBehavior(
+            state = topBarState,
+            canScroll = { !currentPinState }
+        )
+
+    val selectionScrollBehaviour =
+        TopAppBarDefaults.pinnedScrollBehavior(
+            state = topBarState
+        )
+
+    val scrollBehaviour = if (keepTopBarPinned) {
+        selectionScrollBehaviour
+    } else {
+        normalScrollBehaviour
+    }
+
+    LaunchedEffect(keepTopBarPinned) {
+        if (keepTopBarPinned) {
+            animate(
+                initialValue = topBarState.heightOffset,
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) { value, _ ->
+                topBarState.heightOffset = value
+            }
+        }
+    }
     val mediaCount = animateIntAsState(
-        targetValue = when (interactionState.selectedTab) {
-            GalleryTab.ALBUMS -> contentState.albums.size
-            else -> contentState.displayedMediaList.size
-        }, animationSpec = tween(200)
+        targetValue = when {
+            interactionState.openedAlbum != null ||
+                    interactionState.openedPersonCluster != null ->
+                totalSelectableCount
+
+            interactionState.selectedTab == GalleryTab.ALBUMS ->
+                contentState.albums.size
+
+            interactionState.selectedTab == GalleryTab.OTHERS &&
+                    interactionState.othersSelection == OthersSelection.PEOPLE ->
+                contentState.peopleClusters.size
+
+            else -> totalSelectableCount
+        },
+        animationSpec = tween(250),
+        label = "MediaCount"
     )
 
 //    LaunchedEffect(Unit) {
@@ -179,6 +264,7 @@ fun GalleryScreen(
                             groupedMedia = contentState.groupedMedia,
                             currentViewMode = configState.currentViewMode,
                             selectedMediaIds = interactionState.selectedMediaIds,
+                            rangeStartMediaId = interactionState.rangeStartMediaId,
                             activeSharedMediaId = interactionState.activeSharedMediaId,
                             onEvent = onEvent,
                             galleryToDetailScope = galleryToDetailScope,
@@ -203,23 +289,25 @@ fun GalleryScreen(
                     }
                 }
             }
-
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .zIndex(1f)
-                    .onSizeChanged { size ->
-                        if (size.height > maxTopBarHeightPx) {
-                            maxTopBarHeightPx = max(maxTopBarHeightPx, size.height)
-                        }
-                    }
             ) {
                 GalleryTopAppBar(
                     selectionMode = interactionState.selectionMode,
-                    selectedMediaCount = interactionState.selectedMediaIds.size,
-                    totalDisplayedCount = contentState.displayedMediaList.size,
+                    selectedMediaCount =
+                        interactionState.selectedMediaIds.size,
+                    totalDisplayedCount = totalSelectableCount,
                     mediaCount = mediaCount.value,
+                    isRangeSelectionEnabled =
+                        interactionState.isRangeSelectionEnabled,
+                    rangeStartMediaId =
+                        interactionState.rangeStartMediaId,
                     scrollBehaviour = scrollBehaviour,
+                    onSelectionControlsHeightChanged = { height ->
+                        selectionControlsHeightPx = height
+                    },
                     onEvent = onEvent
                 )
             }

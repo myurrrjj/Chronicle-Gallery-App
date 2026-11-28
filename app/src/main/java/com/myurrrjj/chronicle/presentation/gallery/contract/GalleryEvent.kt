@@ -31,6 +31,7 @@ sealed class GalleryEvent : ViewEvent {
     object CloseAlbum : GalleryEvent()
 
     object EnterSelectionMode : GalleryEvent()
+    object ToggleRangeSelection : GalleryEvent()
     object ExitSelectionMode : GalleryEvent()
     data class ToggleMediaSelection(val mediaId: Long) : GalleryEvent()
     object SelectAll : GalleryEvent()

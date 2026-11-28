@@ -3,16 +3,24 @@ package com.myurrrjj.chronicle.presentation.gallery.components
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -30,8 +38,12 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +76,9 @@ fun MediaItemCard(
     sharedTransitionScope: SharedTransitionScope,
     tabAnimatedVisibilityScope: AnimatedVisibilityScope,
     albumAnimatedVisibilityScope: AnimatedVisibilityScope,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectionNumber: Int? = null,
+    isRangeStart: Boolean = false
 ) {
     val context = LocalContext.current
     val mediaId = media.id
@@ -118,6 +132,28 @@ fun MediaItemCard(
                 .aspectRatio(1f)
                 .then(if (transitionActive) Modifier.zIndex(1f) else Modifier)
                 .then(if (isMicroCell) Modifier else Modifier.clip(CardCornerShape))
+                .border(
+                    width = Dp.Hairline,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    shape = if (isMicroCell) RectangleShape else CardCornerShape
+                )
+                .then(
+                    if (selectionMode) {
+                        Modifier.semantics {
+                            selected = isSelected
+
+                            stateDescription = when {
+                                isRangeStart -> "Range start, selected"
+                                isSelected && selectionNumber != null ->
+                                    "Selected, number $selectionNumber"
+                                isSelected -> "Selected"
+                                else -> "Not selected"
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
                 .combinedClickable(
                     interactionSource = null,
                     indication = indication,
@@ -205,26 +241,101 @@ fun MediaItemCard(
             }
 
             if (selectionMode) {
+                val colors = MaterialTheme.colorScheme
+
+                val targetOverlayColor = when {
+                    isRangeStart -> colors.tertiary.copy(alpha = 0.30f)
+                    isSelected -> colors.primary.copy(alpha = 0.30f)
+                    else -> Color.Black.copy(alpha = 0.10f)
+                }
+
+                val overlayColor = if (isMicroCell) {
+                    targetOverlayColor
+                } else {
+                    animateColorAsState(
+                        targetValue = targetOverlayColor,
+                        animationSpec = tween(150),
+                        label = "SelectionOverlay"
+                    ).value
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            else Color.Black.copy(alpha = 0.1f)
+                        .background(overlayColor)
+                        .then(
+                            if (isRangeStart) {
+                                Modifier.border(
+                                    width = if (isMicroCell) 2.dp else 3.dp,
+                                    color = colors.tertiary,
+                                    shape = if (isMicroCell) {
+                                        RectangleShape
+                                    } else {
+                                        CardCornerShape
+                                    }
+                                )
+                            } else {
+                                Modifier
+                            }
                         )
                 )
-                if (!isMicroCell) {
+
+                if (isSelected) {
+                    val badgeColor = if (isRangeStart) {
+                        colors.tertiary
+                    } else {
+                        colors.primary
+                    }
+
+                    val badgeContentColor = if (isRangeStart) {
+                        colors.onTertiary
+                    } else {
+                        colors.onPrimary
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(if (isMicroCell) 3.dp else 6.dp)
+                            .sizeIn(
+                                minWidth = if (isMicroCell) 20.dp else 28.dp,
+                                minHeight = if (isMicroCell) 20.dp else 28.dp
+                            )
+                            .background(badgeColor, CircleShape)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selectionNumber != null) {
+                            Text(
+                                text = selectionNumber.toString(),
+                                color = badgeContentColor,
+                                fontSize = if (isMicroCell) 10.sp else 12.sp,
+                                lineHeight = if (isMicroCell) 12.sp else 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = badgeContentColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                } else if (!isMicroCell) {
                     Icon(
-                        imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                        contentDescription = if (isSelected) "Selected" else "Unselected",
-                        tint = if (isSelected) MaterialTheme.colorScheme.primary else Color.White,
+                        imageVector = Icons.Rounded.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
+                            .size(24.dp)
                     )
                 }
-            }
-        }
+            }        }
     }
 }
 

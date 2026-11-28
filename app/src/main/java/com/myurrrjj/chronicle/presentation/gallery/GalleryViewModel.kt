@@ -24,7 +24,6 @@ import com.myurrrjj.chronicle.presentation.gallery.model.GalleryTab
 import com.myurrrjj.chronicle.presentation.gallery.model.OthersSelection
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
@@ -113,11 +112,8 @@ class GalleryViewModel @Inject constructor(
 
         setState {
             copy(
-                interactionState = interactionState.copy(
-                    othersSelection = selection,
-                    selectionMode = false,
-                    selectedMediaIds = persistentSetOf()
-                )
+                interactionState = interactionState.withoutSelection()
+                    .copy(othersSelection = selection)
             )
         }
 
@@ -159,7 +155,10 @@ class GalleryViewModel @Inject constructor(
             is GalleryEvent.OpenAlbum -> {
                 val album = event.album
                 setState {
-                    copy(interactionState = interactionState.copy(openedAlbum = album))
+                    copy(
+                        interactionState = interactionState.withoutSelection()
+                            .copy(openedAlbum = album)
+                    )
                 }
                 regroupWithFilter(viewMode = uiState.value.configState.currentViewMode) {
                     uiState.value.contentState.masterMediaList.filter {
@@ -170,7 +169,10 @@ class GalleryViewModel @Inject constructor(
 
             GalleryEvent.CloseAlbum -> {
                 setState {
-                    copy(interactionState = interactionState.copy(openedAlbum = null))
+                    copy(
+                        interactionState = interactionState.withoutSelection()
+                            .copy(openedAlbum = null)
+                    )
                 }
                 regroupWithFilter(viewMode = uiState.value.configState.currentViewMode) {
                     resolveTabMediaList(uiState.value)
@@ -179,9 +181,30 @@ class GalleryViewModel @Inject constructor(
 
             is GalleryEvent.EnterSelectionMode -> {
                 setState {
+                    if (interactionState.selectionMode) {
+                        this
+                    } else {
+                        copy(
+                            interactionState = interactionState.withoutSelection()
+                                .copy(selectionMode = true)
+                        )
+                    }
+
+
+                }
+            }
+
+            GalleryEvent.ToggleRangeSelection -> {
+                setState {
+                    if (!interactionState.selectionMode) {
+                        return@setState this
+                    }
+
                     copy(
                         interactionState = interactionState.copy(
-                            selectionMode = true, selectedMediaIds = persistentSetOf()
+                            isRangeSelectionEnabled =
+                                !interactionState.isRangeSelectionEnabled,
+                            rangeStartMediaId = null
                         )
                     )
                 }
@@ -189,58 +212,47 @@ class GalleryViewModel @Inject constructor(
 
             GalleryEvent.ExitSelectionMode -> {
                 setState {
+
                     copy(
-                        interactionState = interactionState.copy(
-                            selectionMode = false, selectedMediaIds = persistentSetOf()
-                        )
+
+                        interactionState = interactionState.withoutSelection()
                     )
+
                 }
             }
 
             GalleryEvent.SelectAll -> {
-                viewModelScope.launch(Dispatchers.Default) {
-                    val stateSnapshot = uiState.value
-                    val allIds = when (stateSnapshot.interactionState.selectedTab) {
-                        GalleryTab.ALBUMS -> persistentSetOf()
-                        else -> stateSnapshot.contentState.displayedMediaList.map { it.id }
-                            .toPersistentSet()
-
+                setState {
+                    if (!interactionState.selectionMode) {
+                        return@setState this
                     }
-
-                    setState {
-                        copy(interactionState = interactionState.copy(selectedMediaIds = allIds))
-                    }
+                    val allIds =
+                        contentState.groupedMedia.values.flatten().map { it.id }.toPersistentSet()
+                    copy(
+                        interactionState = interactionState.copy(
+                            selectedMediaIds = allIds, rangeStartMediaId = null
+                        )
+                    )
                 }
-
-
             }
 
             GalleryEvent.ClearSelection -> {
                 setState {
-                    copy(interactionState = interactionState.copy(selectedMediaIds = persistentSetOf()))
+                    if (!interactionState.selectionMode) {
+                        return@setState this
+                    }
+                    copy(
+                        interactionState = interactionState.copy(
+                            selectedMediaIds = persistentSetOf(), rangeStartMediaId = null
+                        )
+                    )
                 }
             }
 
             is GalleryEvent.ToggleMediaSelection -> {
-                setState {
-                    val currentSet = interactionState.selectedMediaIds as? PersistentSet<Long>
-                        ?: interactionState.selectedMediaIds.toPersistentSet()
+                handleMediaSelection(event.mediaId)
 
 
-                    val newSet = if (currentSet.contains(event.mediaId)) {
-                        currentSet.remove(event.mediaId)
-                    } else {
-                        currentSet.add(event.mediaId)
-                    }
-
-                    val keepSelectionMode = newSet.isNotEmpty()
-                    copy(
-                        interactionState = interactionState.copy(
-                            selectedMediaIds = newSet,
-                            selectionMode = keepSelectionMode && interactionState.selectionMode
-                        )
-                    )
-                }
             }
 
             is GalleryEvent.ChangeViewMode -> {
@@ -373,8 +385,8 @@ class GalleryViewModel @Inject constructor(
 
             setState {
                 copy(
-                    interactionState = interactionState.copy(openedPersonCluster = cluster),
-                    contentState = contentState.copy(
+                    interactionState = interactionState.withoutSelection()
+                        .copy(openedPersonCluster = cluster), contentState = contentState.copy(
                         displayedMediaList = personMedia, groupedMedia = grouped
                     )
                 )
@@ -384,7 +396,10 @@ class GalleryViewModel @Inject constructor(
 
     private fun closePerson() {
         setState {
-            copy(interactionState = interactionState.copy(openedPersonCluster = null))
+            copy(
+                interactionState = interactionState.withoutSelection()
+                    .copy(openedPersonCluster = null)
+            )
         }
         regroupWithFilter(viewMode = uiState.value.configState.currentViewMode) {
             resolveTabMediaList(uiState.value)
@@ -583,18 +598,80 @@ class GalleryViewModel @Inject constructor(
     }
 
 
+    private fun handleMediaSelection(mediaId: Long) {
+        setState {
+            val selection = interactionState
+            if (!selection.selectionMode) return@setState this
+
+            val selectedIds = selection.selectedMediaIds.toPersistentSet()
+            val rangeStart = selection.rangeStartMediaId
+            val updatedSelection = when {
+
+                mediaId in selectedIds -> {
+                    selection.copy(
+                        selectedMediaIds = selectedIds.remove(mediaId),
+                        rangeStartMediaId = if (rangeStart == mediaId) {
+                            null
+                        } else {
+                            rangeStart
+                        }
+
+
+                    )
+                }
+
+                !selection.isRangeSelectionEnabled -> {
+                    selection.copy(
+                        selectedMediaIds = selectedIds.add(mediaId)
+                    )
+                }
+
+
+                rangeStart == null -> {
+                    selection.copy(
+                        selectedMediaIds = selectedIds.add(mediaId), rangeStartMediaId = mediaId
+                    )
+                }
+
+                else -> {
+                    val orderedIds = contentState.groupedMedia.values.flatten().map { it.id }
+
+                    val startIndex = orderedIds.indexOf(rangeStart)
+                    val endIndex = orderedIds.indexOf(mediaId)
+                    if (endIndex == -1) return@setState this
+                    if (startIndex == -1) {
+                        selection.copy(
+                            selectedMediaIds = selectedIds.add(mediaId), rangeStartMediaId = mediaId
+                        )
+                    } else {
+                        val range = orderedIds.subList(
+                            minOf(startIndex, endIndex), maxOf(startIndex, endIndex) + 1
+                        )
+                        selection.copy(
+                            selectedMediaIds = selectedIds.addAll(range),
+                            rangeStartMediaId = null
+                        )
+                    }
+                }
+            }
+
+
+//                    val keepSelectionMode = newSet.isNotEmpty()
+            copy(
+                interactionState = updatedSelection
+            )
+        }
+    }
+
+
     private fun handleTabSelection(tab: GalleryTab) {
         val currentState = uiState.value
         if (currentState.interactionState.selectedTab == tab) return
-
         setState {
             copy(
-                interactionState = interactionState.copy(
-                    selectedTab = tab, selectionMode = false, selectedMediaIds = persistentSetOf()
-                )
+                interactionState = interactionState.withoutSelection().copy(selectedTab = tab)
             )
         }
-
         regroupWithFilter(viewMode = currentState.configState.currentViewMode) {
             getFilteredMediaUseCase(
                 masterList = currentState.contentState.masterMediaList,
@@ -606,15 +683,13 @@ class GalleryViewModel @Inject constructor(
     }
 
     private fun handlePermission(isGranted: Boolean) {
-        val hadPermission =
-            uiState.value.configState.hasPermission
+        val hadPermission = uiState.value.configState.hasPermission
 
         if (isGranted) {
             setState {
                 copy(
                     configState = configState.copy(
-                        hasPermission = true,
-                        error = null
+                        hasPermission = true, error = null
                     )
                 )
             }
@@ -632,9 +707,7 @@ class GalleryViewModel @Inject constructor(
                         throw e
                     } catch (e: Exception) {
                         Log.e(
-                            "GalleryViewModel",
-                            "Couldn't schedule periodic search indexing",
-                            e
+                            "GalleryViewModel", "Couldn't schedule periodic search indexing", e
                         )
                     }
                 }
@@ -653,7 +726,9 @@ class GalleryViewModel @Inject constructor(
                         hasPermission = false,
                         isLoading = false,
                         error = "Permission required to display media."
+
                     ),
+                    interactionState = interactionState.withoutSelection(),
                     contentState = contentState.copy(
                         masterMediaList = persistentListOf(),
                         displayedMediaList = persistentListOf(),
@@ -666,6 +741,7 @@ class GalleryViewModel @Inject constructor(
             }
         }
     }
+
     @OptIn(FlowPreview::class)
     private fun fetchMedia() {
         if (!uiState.value.configState.hasPermission) {
@@ -713,12 +789,10 @@ class GalleryViewModel @Inject constructor(
 
                 val albums =
                     immMedia.groupBy { it.folderName ?: "Unknown" }.map { (folderName, items) ->
-                            Album(
-                                name = folderName,
-                                mediaCount = items.size,
-                                coverMedia = items.first()
-                            )
-                        }.sortedBy { it.name }.toImmutableList()
+                        Album(
+                            name = folderName, mediaCount = items.size, coverMedia = items.first()
+                        )
+                    }.sortedBy { it.name }.toImmutableList()
 
                 val displayed = when {
                     stateSnapshot.interactionState.openedAlbum != null -> {
@@ -824,12 +898,12 @@ class GalleryViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 mediaRepository.getFavorites().map { favourites ->
-                    favourites.map { it.id }.toSet()
-                }.distinctUntilChanged().onEach {
-                    if (uiState.value.configState.hasPermission) {
-                        requestSearchIndexing()
-                    }
-                },
+                favourites.map { it.id }.toSet()
+            }.distinctUntilChanged().onEach {
+                if (uiState.value.configState.hasPermission) {
+                    requestSearchIndexing()
+                }
+            },
                 uiState.map { it.contentState.masterMediaList }
                     .distinctUntilChanged()) { favouriteIds, media ->
                 media.filter { it.id in favouriteIds }

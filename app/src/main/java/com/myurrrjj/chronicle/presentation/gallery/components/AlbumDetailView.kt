@@ -11,9 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +50,8 @@ fun SharedTransitionScope.AlbumDetailView(
     onMediaClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     contentBottomPadding: Dp = 0.dp,
-    activeSharedMediaId: Long? = null
+    activeSharedMediaId: Long? = null,
+    rangeStartMediaId: Long? = null
 ) {
     val gridCacheWindow = remember {
         LazyLayoutCacheWindow(aheadFraction = 0.25f, behindFraction = 0.10f)
@@ -72,7 +72,7 @@ fun SharedTransitionScope.AlbumDetailView(
             ) {
                 IconButton(onClick = onBackClick) {
                     Icon(
-                        imageVector = Icons.Rounded.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",
                         tint = MaterialTheme.colorScheme.onBackground
                     )
@@ -114,7 +114,8 @@ fun SharedTransitionScope.AlbumDetailView(
             modifier = Modifier.weight(1f),
             contentBottomPadding = contentBottomPadding,
             activeSharedMediaId = activeSharedMediaId,
-            openedAlbumCoverId = album.coverMedia.id
+            openedAlbumCoverId = album.coverMedia.id,
+            rangeStartMediaId = rangeStartMediaId,
 
         )
     }

@@ -43,10 +43,19 @@ data class InteractionState(
     val openedAlbum: Album? = null,
     val openedPersonCluster: PersonCluster? = null,
     val selectionMode: Boolean = false,
+    val isRangeSelectionEnabled: Boolean = false,
+    val rangeStartMediaId: Long? = null,
     val selectedMediaIds: ImmutableSet<Long> = persistentSetOf(),
     val activeSharedMediaId: Long? = null,
     val detailScopeIds: ImmutableList<Long>? = null
-)
+) {
+    fun withoutSelection() = copy(
+    selectionMode = false,
+    isRangeSelectionEnabled = false,
+    rangeStartMediaId = null,
+    selectedMediaIds = persistentSetOf()
+    )
+}
 
 data class GalleryState(
     val configState: GalleryUiConfig = GalleryUiConfig(),

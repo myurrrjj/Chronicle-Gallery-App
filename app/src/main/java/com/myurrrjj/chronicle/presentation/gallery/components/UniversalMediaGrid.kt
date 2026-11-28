@@ -2,21 +2,32 @@ package com.myurrrjj.chronicle.presentation.gallery.components
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,8 +57,8 @@ fun UniversalMediaGrid(
     contentBottomPadding: Dp = 0.dp,
     contentStartPadding: Dp = 0.dp,
     activeSharedMediaId: Long? = null,
-    openedAlbumCoverId: Long? = null
-
+    openedAlbumCoverId: Long? = null,
+            rangeStartMediaId: Long? = null
 ) {
     val spacing = 2.dp
     val sidePadding = 2.dp
@@ -69,6 +80,23 @@ fun UniversalMediaGrid(
     val isDense = currentViewMode.isDense
     val isMicroCell = currentViewMode.isMicroCell
     val transitionActive = !isDense && sharedTransitionScope.isTransitionActive
+    val selectionNumbers = remember(groupedMedia,selectedMediaIds,selectionMode){
+        if (!selectionMode || selectedMediaIds.isEmpty()){
+            emptyMap()
+        }
+        else{
+            buildMap<Long,Int> {
+                var num = 1
+                for (group in groupedMedia.values){
+                    for (media in group){
+                        if (media.id in selectedMediaIds){
+                            put(media.id,num++)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     LazyVerticalGrid(
         state = gridState,
@@ -92,20 +120,26 @@ fun UniversalMediaGrid(
                 item(
                     key = "header_$groupKey",
                     span = { GridItemSpan(maxLineSpan) },
-                    contentType = "contentType1"
+                    contentType = "media_header"
                 ) {
                     val firstTimestamp = mediaItems.first().dateAdded
-                    val headerText = remember(groupKey, currentViewMode, firstTimestamp) {
+                    val headerText = remember(
+                        groupKey,
+                        currentViewMode,
+                        firstTimestamp
+                    ) {
                         currentViewMode.formatHeader(firstTimestamp)
                     }
-                    Text(
-                        text = headerText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier
-                            .padding(horizontal = 14.dp, vertical = 24.dp)
-                            .then(if (isMicroCell) Modifier else Modifier.animateItem())
+
+                    MediaGroupHeader(
+                        title = headerText,
+                        mediaCount = mediaItems.size,
+                        viewMode = currentViewMode,
+                        modifier = if (isMicroCell) {
+                            Modifier
+                        } else {
+                            Modifier.animateItem()
+                        }
                     )
                 }
                 items(
@@ -125,6 +159,8 @@ fun UniversalMediaGrid(
                         transitionActive = transitionActive && (isSharedTarget || isAlbumCoverTarget),
                         media = mediaItem,
                         isSelected = isSelected,
+                        selectionNumber = selectionNumbers[mediaItem.id],
+                        isRangeStart = mediaItem.id == rangeStartMediaId,
                         selectionMode = selectionMode,
                         onEnterSelectionMode = onEnterSelectionMode,
                         sharedTransitionScope = sharedTransitionScope,
@@ -141,3 +177,81 @@ fun UniversalMediaGrid(
         }
     }
 }
+
+@Composable
+private fun MediaGroupHeader(
+    title: String,
+    mediaCount: Int,
+    viewMode: GalleryViewMode,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+
+    val titleStyle = when (viewMode) {
+        GalleryViewMode.DAY -> typography.titleMedium
+        GalleryViewMode.MONTH -> typography.titleLarge
+        GalleryViewMode.YEAR -> typography.headlineMedium
+    }
+
+    val accentHeight = when (viewMode) {
+        GalleryViewMode.DAY -> 22.dp
+        GalleryViewMode.MONTH -> 28.dp
+        GalleryViewMode.YEAR -> 34.dp
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = 6.dp,
+                vertical = 10.dp
+            )
+            .background(
+                color = colors.surfaceContainerHigh,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .padding(
+                horizontal = 14.dp,
+                vertical = 12.dp
+            )
+            .semantics { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(accentHeight)
+                .background(
+                    color = colors.primary,
+                    shape = CircleShape
+                )
+        )
+
+        Text(
+            text = title,
+            style = titleStyle,
+            fontWeight = FontWeight.Bold,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+
+        Text(
+            text = "$mediaCount items",
+            style = typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = colors.onSecondaryContainer,
+            modifier = Modifier
+                .background(
+                    color = colors.secondaryContainer,
+                    shape = CircleShape
+                )
+                .padding(
+                    horizontal = 12.dp,
+                    vertical = 8.dp
+                )
+        )
+    }
+}
+
