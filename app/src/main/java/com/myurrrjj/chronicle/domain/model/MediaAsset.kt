@@ -11,7 +11,8 @@ data class MediaAsset(
     val width: Int?,
     val height: Int?,
     val duration: Long?,
-    val folderName: String?
+    val folderName: String?,
+    val thumbnailCacheKey:String? = null
 
 ) {
     val isVideo: Boolean

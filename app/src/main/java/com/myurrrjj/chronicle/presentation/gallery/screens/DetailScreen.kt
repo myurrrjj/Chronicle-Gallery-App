@@ -3,6 +3,7 @@ package com.myurrrjj.chronicle.presentation.gallery.screens
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -277,24 +278,51 @@ fun DetailScreen(
 
             val media = pagerMedia[page]
 
-            val imageRequest = remember(media.uriString, screenWidthPx, screenHeightPx) {
-                val cachedKey = ThumbnailSizes.findCachedThumbnailKey(imageLoader, media.uriString)
-                val fullKey = ThumbnailSizes.fullCacheKey(media.uriString)
-
-
-                ImageRequest.Builder(context).crossfade(true).data(media.uriString).apply {
-                    if (media.isVideo) {
-                        size(ThumbnailSizes.MAX_EDGE)
-                        setParameter("is_thumbnail", true)
-                        if (cachedKey != null) {
-                            memoryCacheKey(cachedKey)
-                        }
+            val imageRequest = remember(
+                media.uriString,
+                media.thumbnailCacheKey,
+                screenWidthPx,
+                screenHeightPx
+            ) {
+                val cachedKey = ThumbnailSizes.findCachedThumbnailKey(
+                    imageLoader = imageLoader,
+                    uriString = media.uriString,
+                    rawRevision = if (
+                        ThumbnailConfig.enabled && !media.isVideo
+                    ) {
+                        media.thumbnailCacheKey
                     } else {
-                        size(screenWidthPx, screenHeightPx)
-                        memoryCacheKey(fullKey)
+                        null
                     }
-                }.placeholderMemoryCacheKey(cachedKey).build()
+                )
+
+                val fullKey = ThumbnailSizes.fullCacheKey(
+                    media.uriString,
+                    media.thumbnailCacheKey
+                )
+
+                ImageRequest.Builder(context)
+                    .crossfade(true)
+                    .data(media.uriString)
+                    .apply {
+                        if (media.isVideo) {
+                            size(ThumbnailSizes.MAX_EDGE)
+                            setParameter("is_thumbnail", true)
+
+                            if (cachedKey != null) {
+                                memoryCacheKey(cachedKey)
+                            }
+                        } else {
+                            size(screenWidthPx, screenHeightPx)
+                            memoryCacheKey(fullKey)
+                        }
+                    }
+                    .placeholderMemoryCacheKey(cachedKey)
+                    .build()
             }
+
+
+
             val isCurrentPage = pagerState.currentPage == page
             val isTransitionRunning = animatedVisibilityScope.transition.isRunning
             val transitionKey = if (isCurrentPage) "media_${media.id}" else "{ghost_key}"

@@ -3,12 +3,20 @@ package com.myurrrjj.chronicle.presentation.gallery
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
-import com.myurrrjj.chronicle.core.util.YearThumbnailExperiment
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkQuery
+import coil.ImageLoader
+import com.myurrrjj.chronicle.worker.ThumbnailIndexingWorker
+import kotlinx.coroutines.guava.await
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryUiConfig
 import com.myurrrjj.chronicle.core.indexing.FaceIndexingController
 import com.myurrrjj.chronicle.core.indexing.LocationIndexingController
 import com.myurrrjj.chronicle.core.indexing.SearchIndexingController
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
+import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.PersonCluster
@@ -61,7 +69,8 @@ class GalleryViewModel @Inject constructor(
     private val groupMediaUseCase: GroupMediaUseCase,
     private val getFilteredMediaUseCase: GetFilteredMediaUseCase,
     private val locationIndexingController: LocationIndexingController,
-    private val searchIndexingController: SearchIndexingController
+    private val searchIndexingController: SearchIndexingController,
+    private val imageLoader: ImageLoader
 ) : BaseViewModel<GalleryEvent, GalleryState, GalleryEffect>() {
     private var isFirstSettingsLoad = true
     private var autoStartChecked = false
@@ -83,7 +92,7 @@ class GalleryViewModel @Inject constructor(
 
     override fun createInitialState(): GalleryState = GalleryState(
         configState = GalleryUiConfig(
-            currentViewMode = YearThumbnailExperiment.initialViewMode
+            currentViewMode = ThumbnailConfig.initialViewMode
                 ?: GalleryViewMode.DAY
         )
     )
@@ -93,7 +102,7 @@ class GalleryViewModel @Inject constructor(
                 val wasFirstLoad = isFirstSettingsLoad
                 val previousMode = uiState.value.configState.currentViewMode
                 val targetMode = if (wasFirstLoad) {
-                    YearThumbnailExperiment.initialViewMode
+                    ThumbnailConfig.initialViewMode
                         ?: settings.defaultGalleryViewMode
                 } else {
                     previousMode
@@ -362,6 +371,57 @@ class GalleryViewModel @Inject constructor(
         }
     }
 
+    private suspend fun requestThumbnailIndexing() {
+        if (
+            !ThumbnailConfig.enabled ||
+            ThumbnailConfig.isBenchmarkComparison
+        ) return
+
+        try {
+            val pendingQuery = WorkQuery.Builder
+                .fromUniqueWorkNames(
+                    listOf(ThumbnailIndexingWorker.WORK_NAME)
+                )
+                .addStates(
+                    listOf(
+                        WorkInfo.State.ENQUEUED,
+                        WorkInfo.State.BLOCKED
+                    )
+                )
+                .build()
+
+            if (
+                workManager.getWorkInfos(pendingQuery)
+                    .await()
+                    .isNotEmpty()
+            ) return
+
+            val request =
+                OneTimeWorkRequestBuilder<ThumbnailIndexingWorker>()
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiresStorageNotLow(true)
+                            .setRequiresBatteryNotLow(true)
+                            .build()
+                    )
+                    .build()
+
+            workManager.enqueueUniqueWork(
+                ThumbnailIndexingWorker.WORK_NAME,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request
+            ).result.await()
+
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(
+                "GalleryViewModel",
+                "Couldn't schedule thumbnail indexing",
+                e
+            )
+        }
+    }
     private fun observePeopleClusters() {
         viewModelScope.launch {
             faceRepository.getAllClusters().collect { clusters ->
@@ -694,6 +754,7 @@ class GalleryViewModel @Inject constructor(
 
     private fun handlePermission(isGranted: Boolean) {
         val hadPermission = uiState.value.configState.hasPermission
+        ThumbnailConfig.mediaAccessGranted = isGranted
 
         if (isGranted) {
             setState {
@@ -749,6 +810,10 @@ class GalleryViewModel @Inject constructor(
                     )
                 )
             }
+            workManager.cancelUniqueWork(
+                ThumbnailIndexingWorker.WORK_NAME
+            )
+            imageLoader.memoryCache?.clear()
         }
     }
 
@@ -787,11 +852,7 @@ class GalleryViewModel @Inject constructor(
         }
 
         try {
-            val media = YearThumbnailExperiment.limitMedia(
-                mediaRepository.getAllMedia().first()
-            )
-
-            YearThumbnailExperiment.preloadIfNeeded(media)
+            val media = mediaRepository.getAllMedia().first()
             val stateSnapshot = uiState.value
 
             val (immutableMedia, processedAlbums, newDisplayedList, initialGrouped) = withContext(
@@ -863,6 +924,7 @@ class GalleryViewModel @Inject constructor(
             }
 
             requestSearchIndexing()
+            requestThumbnailIndexing()
 
             if (!autoStartChecked) {
                 autoStartChecked = true

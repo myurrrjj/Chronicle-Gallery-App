@@ -1,28 +1,16 @@
-
 package com.myurrrjj.chronicle.core.util
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import android.os.Trace
-import androidx.core.graphics.drawable.toDrawable
-import coil.ImageLoader
-import coil.decode.DataSource
-import coil.fetch.DrawableResult
-import coil.fetch.Fetcher
-import coil.request.Options
 import kotlinx.coroutines.ensureActive
 import java.io.DataInputStream
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.coroutines.coroutineContext
 
-internal data class RawYearThumbnail(
-    val file: File
-)
-
-internal object RawYearThumbnailCodec {
+internal object RawThumbnailCodec {
 
     const val SIZE = 128
     const val BYTE_COUNT = SIZE * SIZE * 2
@@ -106,39 +94,6 @@ internal object RawYearThumbnailCodec {
         } catch (e: Throwable) {
             bitmap.recycle()
             throw e
-        }
-    }
-}
-
-internal class RawYearThumbnailFetcher(
-    private val data: RawYearThumbnail,
-    private val options: Options
-) : Fetcher {
-
-    override suspend fun fetch(): DrawableResult {
-        Trace.beginSection("thumb:raw")
-
-        try {
-            val bitmap = YearThumbnailExperiment.preloadedBitmap(data.file)
-                ?: RawYearThumbnailCodec.read(data.file)
-            return DrawableResult(
-                drawable = bitmap.toDrawable(options.context.resources),
-                isSampled = true,
-                dataSource = DataSource.DISK
-            )
-        } finally {
-            Trace.endSection()
-        }
-    }
-
-    class Factory : Fetcher.Factory<RawYearThumbnail> {
-
-        override fun create(
-            data: RawYearThumbnail,
-            options: Options,
-            imageLoader: ImageLoader
-        ): Fetcher {
-            return RawYearThumbnailFetcher(data, options)
         }
     }
 }

@@ -5,7 +5,8 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.myurrrjj.chronicle.core.util.NativeThumbnailFetcher
-import com.myurrrjj.chronicle.core.util.RawYearThumbnailFetcher
+import com.myurrrjj.chronicle.core.util.RawThumbnailFetcher
+import com.myurrrjj.chronicle.core.util.RawThumbnailStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -19,17 +20,29 @@ object CoilModule {
 
     @Provides
     @Singleton
-    fun provideImageLoader(@ApplicationContext context: Context): ImageLoader {
-        return ImageLoader.Builder(context).components {
-            add(NativeThumbnailFetcher.Factory(context))
-            add(RawYearThumbnailFetcher.Factory())
-
-//                add(VideoFrameDecoder.Factory())
-        }.memoryCache {
-            MemoryCache.Builder(context).maxSizePercent(.25).build()
-        }.diskCache {
-            DiskCache.Builder().directory(context.cacheDir.resolve("gallery_image_cache"))
-                .maxSizeBytes(256L * 1024 * 1024).build()
-        }.respectCacheHeaders(false).build()
+    fun provideImageLoader(
+        @ApplicationContext context: Context,
+        rawThumbnailStore: RawThumbnailStore
+    ): ImageLoader {
+        return ImageLoader.Builder(context)
+            .components {
+                add(RawThumbnailFetcher.Factory(rawThumbnailStore))
+                add(NativeThumbnailFetcher.Factory(context))
+            }
+            .memoryCache {
+                MemoryCache.Builder(context)
+                    .maxSizePercent(.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(
+                        context.cacheDir.resolve("gallery_image_cache")
+                    )
+                    .maxSizeBytes(256L * 1024 * 1024)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .build()
     }
 }

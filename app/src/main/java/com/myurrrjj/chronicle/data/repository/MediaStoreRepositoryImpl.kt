@@ -37,8 +37,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import javax.inject.Inject
-
+import android.util.Base64
 class MediaStoreRepositoryImpl @Inject constructor(
     private val contentResolver: ContentResolver,
     private val favouriteDao: FavouriteDao,
@@ -79,7 +80,7 @@ class MediaStoreRepositoryImpl @Inject constructor(
 
             cachedMedia = null
 
-            val freshMedia = queryAllMedia().first()
+            val freshMedia = queryAllMedia(stampBefore).first()
 
             if (!hasFullMediaAccess(appContext)) {
                 throw SecurityException("Media access was revoked")
@@ -103,8 +104,14 @@ class MediaStoreRepositoryImpl @Inject constructor(
     }.flowOn(Dispatchers.IO)
 
 
-    private fun queryAllMedia(): Flow<List<MediaAsset>> = flow {
+    private fun queryAllMedia(
+        stamps: List<MediaVolumeStamp>?
+    ): Flow<List<MediaAsset>> = flow {
         val mediaList = mutableListOf<MediaAsset>()
+        val volumeVersions = stamps.orEmpty()
+            .associate { it.volume to it.version }
+
+        val digest = MessageDigest.getInstance("SHA-256")
         val collection = MediaStore.Files.getContentUri("external")
         val projection = arrayOf(
             MediaStore.Files.FileColumns._ID,
@@ -116,7 +123,14 @@ class MediaStoreRepositoryImpl @Inject constructor(
             MediaStore.MediaColumns.HEIGHT,
             MediaStore.Video.VideoColumns.DURATION,
             MediaStore.MediaColumns.BUCKET_DISPLAY_NAME
-        )
+        ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            arrayOf(
+                MediaStore.MediaColumns.VOLUME_NAME,
+                MediaStore.MediaColumns.GENERATION_MODIFIED
+            )
+        } else {
+            emptyArray<String>()
+        }
         val selection =
             "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?"
         val selectionArgs = arrayOf(
@@ -143,6 +157,13 @@ class MediaStoreRepositoryImpl @Inject constructor(
             val durationColumn = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
             val bucketColumn =
                 cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+            val volumeColumn = cursor.getColumnIndex(
+                MediaStore.MediaColumns.VOLUME_NAME
+            )
+
+            val generationColumn = cursor.getColumnIndex(
+                MediaStore.MediaColumns.GENERATION_MODIFIED
+            )
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idColumn)
                 val name = cursor.getString(nameColumn) ?: ""
@@ -167,6 +188,32 @@ class MediaStoreRepositoryImpl @Inject constructor(
                     id
 
                 )
+
+                val thumbnailCacheKey = if (
+                    volumeColumn >= 0 &&
+                    generationColumn >= 0 &&
+                    !cursor.isNull(volumeColumn) &&
+                    !cursor.isNull(generationColumn)
+                ) {
+                    val volume = cursor.getString(volumeColumn)
+                    val version = volumeVersions[volume]
+                    val generation = cursor.getLong(generationColumn)
+
+                    version?.let {
+                        val identity = "$volume|$version|$id|" +
+                                "$generation|$dateAdded|$size|$mimeType"
+
+                        Base64.encodeToString(
+                            digest.digest(identity.toByteArray(Charsets.UTF_8)),
+                            Base64.URL_SAFE or
+                                    Base64.NO_WRAP or
+                                    Base64.NO_PADDING
+                        )
+                    }
+                } else {
+                    null
+                }
+
                 mediaList.add(
                     MediaAsset(
                         id = id,
@@ -178,7 +225,8 @@ class MediaStoreRepositoryImpl @Inject constructor(
                         width = width,
                         height = height,
                         duration = duration,
-                        folderName = folderName
+                        folderName = folderName,
+                        thumbnailCacheKey = thumbnailCacheKey
 
                     )
                 )
@@ -349,6 +397,7 @@ class MediaStoreRepositoryImpl @Inject constructor(
                     cursor.getColumnIndex(MediaStore.MediaColumns.VOLUME_NAME)
                 } else -1
 
+
                 while (cursor.moveToNext()) {
                     val mime = cursor.getString(mimeCol) ?: continue
                     val isVideo = mime.startsWith("video/")
@@ -384,7 +433,8 @@ class MediaStoreRepositoryImpl @Inject constructor(
         } else {
             runCatching { faceDao.getFacesForMedia(mediaId) }.getOrDefault(emptyList())
         }
-        val facesIndexed = !isVideo && runCatching { faceDao.isMediaProcessed(mediaId) }.getOrDefault(false)
+        val facesIndexed =
+            !isVideo && runCatching { faceDao.isMediaProcessed(mediaId) }.getOrDefault(false)
 
         MediaDetailsBundle(
             details = getMediaDetails(uriString, isVideo),

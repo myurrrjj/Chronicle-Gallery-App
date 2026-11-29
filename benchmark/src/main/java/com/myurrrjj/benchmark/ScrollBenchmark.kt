@@ -86,26 +86,17 @@ private fun MacrobenchmarkScope.pinch(open: Boolean) {
 
 private fun MacrobenchmarkScope.launchGallery(
     mode: String,
-    cached: Boolean = false,
-    raw: Boolean = false,
-    experimentMode: String? = null
+    pipeline: String = "native"
 ) {
     startActivityAndWait {
         it.putExtra("gallery_view_mode", mode)
-
-        if (experimentMode != null) {
-            it.putExtra("year_thumbnail_mode", experimentMode)
-        } else if (cached) {
-            it.putExtra(
-                "year_thumbnail_mode",
-                if (raw) "read_raw" else "read"
-            )
-        }
+        it.putExtra("thumbnail_pipeline", pipeline)
     }
 
     check(
         device.wait(
-            Until.hasObject(By.res("gallery_grid_$mode")), 30_000L
+            Until.hasObject(By.res("gallery_grid_$mode")),
+            30_000L
         )
     ) {
         "Failed to open $mode gallery grid"
@@ -243,45 +234,21 @@ class GalleryCombinedPerformanceBenchmark {
         scrollVerticalCycle(5, 5)
     }
 
-    @OptIn(ExperimentalMetricApi::class)
     @Test
-    fun sustainedFlingYearUp() = benchmarkRule.measureRepeated(
-        packageName = TARGET_PACKAGE,
-        metrics = listOf(
-            FrameTimingMetric(), MemoryUsageMetric(mode = MemoryUsageMetric.Mode.Max)
-        ),
-        compilationMode = CompilationMode.Partial(),
-        startupMode = null,
-        iterations = 5,
-        setupBlock = {
-            killProcess()
-            pressHome()
-            grantMediaPermissions()
-            launchGallery("YEAR")
-        }) {
-        sustainedFling(up = true, bursts = 8)
-        sustainedFling(up = false, bursts = 8)
-    }
-
+    fun sustainedFlingYearUp() =
+        benchmarkYear("native")
 
     @Test
-    fun sustainedFlingYearCachedUp() = benchmarkYearDisk(raw = false)
-
-    @Test
-    fun sustainedFlingYearRawUp() = benchmarkYearDisk(raw = true)
+    fun sustainedFlingYearRawUp() =
+        benchmarkYear("raw")
 
     @OptIn(ExperimentalMetricApi::class)
-    private fun benchmarkYearDisk(
-        raw: Boolean,
-        subset: Boolean = false,
-        ram: Boolean = false
-    ) {
-        var prepared = false
-
+    private fun benchmarkYear(pipeline: String) {
         benchmarkRule.measureRepeated(
             packageName = TARGET_PACKAGE,
             metrics = listOf(
-                FrameTimingMetric(), MemoryUsageMetric(
+                FrameTimingMetric(),
+                MemoryUsageMetric(
                     mode = MemoryUsageMetric.Mode.Max
                 )
             ),
@@ -293,53 +260,17 @@ class GalleryCombinedPerformanceBenchmark {
                 pressHome()
                 grantMediaPermissions()
 
-                if (!prepared) {
-                    startActivityAndWait {
-                        it.putExtra(
-                            "year_thumbnail_mode",
-                            when {
-                                subset -> "prepare_raw_subset"
-                                raw -> "prepare_raw"
-                                else -> "prepare"
-                            }
-                        )
-                    }
-
-                    val result = checkNotNull(
-                        device.wait(
-                            Until.findObject(
-                                By.textStartsWith("YEAR CACHE")
-                            ), 1_800_000L
-                        )
-                    ) {
-                        "Thumbnail preparation timed out"
-                    }
-
-                    check(result.text == "YEAR CACHE READY") {
-                        result.text
-                    }
-
-                    prepared = true
-
-                    killProcess()
-                    pressHome()
-                }
-
                 launchGallery(
                     mode = "YEAR",
-                    cached = true,
-                    raw = raw,
-                    experimentMode = when {
-                        ram -> "read_ram"
-                        subset -> "read_raw_subset"
-                        else -> null
-                    }
+                    pipeline = pipeline
                 )
-            }) {
+            }
+        ) {
             sustainedFling(up = true, bursts = 8)
             sustainedFling(up = false, bursts = 8)
         }
     }
+
 
 
     @OptIn(ExperimentalMetricApi::class)
@@ -362,11 +293,6 @@ class GalleryCombinedPerformanceBenchmark {
         sustainedFling(up = false, bursts = 8)
     }
 
-    @Test
-    fun sustainedFlingYearRawSubsetUp() =
-        benchmarkYearDisk(raw = true, subset = true)
 
-    @Test
-    fun sustainedFlingYearRamUp() =
-        benchmarkYearDisk(raw = true, subset = true, ram = true)
+
 }

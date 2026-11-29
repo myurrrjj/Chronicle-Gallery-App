@@ -50,8 +50,8 @@ import coil.compose.rememberAsyncImagePainter
 import coil.imageLoader
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
+import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.core.util.ThumbnailSizes
-import com.myurrrjj.chronicle.core.util.YearThumbnailExperiment
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 
 private val CardCornerShape = RoundedCornerShape(12.dp)
@@ -82,35 +82,86 @@ fun MediaItemCard(
 ) {
     val context = LocalContext.current
     val mediaId = media.id
+
     val imageRequest = remember(
-        media.uriString, decodePx, isSharedTarget, isMicroCell, isGridScrolling, isAlbumCoverTarget
+        media.uriString,
+        media.thumbnailCacheKey,
+        decodePx,
+        isSharedTarget,
+        isMicroCell,
+        isGridScrolling,
+        isAlbumCoverTarget
     ) {
-        val thumbKey = ThumbnailSizes.cacheKey(
-            media.uriString, decodePx, rgb565 = isMicroCell
-        )
-        val fullKey = if (isSharedTarget) ThumbnailSizes.fullCacheKey(media.uriString) else null
+        val rawKey = if (
+            ThumbnailConfig.enabled && isMicroCell
+        ) {
+            media.thumbnailCacheKey
+        } else {
+            null
+        }
+
+        val thumbKey = if (rawKey != null) {
+            ThumbnailSizes.rawCacheKey(rawKey)
+        } else {
+            ThumbnailSizes.cacheKey(
+                media.uriString,
+                decodePx,
+                rgb565 = isMicroCell
+            )
+        }
+
+        val fullKey = if (isSharedTarget) {
+            ThumbnailSizes.fullCacheKey(
+                media.uriString,
+                media.thumbnailCacheKey
+            )
+        } else {
+            null
+        }
+
         val hasFullInCache =
-            fullKey != null && context.imageLoader.memoryCache?.get(MemoryCache.Key(fullKey)) != null
+            fullKey != null &&
+                    context.imageLoader.memoryCache
+                        ?.get(MemoryCache.Key(fullKey)) != null
 
         if (hasFullInCache) {
-            ImageRequest.Builder(context).data(media.uriString).memoryCacheKey(fullKey)
-                .placeholderMemoryCacheKey(thumbKey).build()
+            ImageRequest.Builder(context)
+                .data(media.uriString)
+                .memoryCacheKey(fullKey)
+                .placeholderMemoryCacheKey(thumbKey)
+                .build()
         } else {
-            val source = if (isMicroCell) {
-                YearThumbnailExperiment.sourceFor(media) ?: media.uriString
-            } else {
-                media.uriString
-            }
-
-            ImageRequest.Builder(context).data(source).size(decodePx).bitmapConfig(
+            ImageRequest.Builder(context)
+                .data(media.uriString)
+                .size(decodePx)
+                .bitmapConfig(
                     if (isMicroCell) Bitmap.Config.RGB_565
                     else Bitmap.Config.ARGB_8888
-                ).memoryCacheKey(thumbKey).setParameter("is_thumbnail", true).setParameter(
-                    "scroll_check", if (!isSharedTarget && !isAlbumCoverTarget) isGridScrolling
-                    else null, memoryCacheKey = null
-                ).build()
+                )
+                .memoryCacheKey(thumbKey)
+                .setParameter("is_thumbnail", true)
+                .setParameter(
+                    "scroll_check",
+                    if (!isSharedTarget && !isAlbumCoverTarget) {
+                        isGridScrolling
+                    } else {
+                        null
+                    },
+                    memoryCacheKey = null
+                )
+                .apply {
+                    if (rawKey != null) {
+                        setParameter(
+                            "raw_thumbnail_key",
+                            rawKey,
+                            memoryCacheKey = null
+                        )
+                    }
+                }
+                .build()
         }
     }
+
 
     val painter = rememberAsyncImagePainter(
         model = imageRequest,
@@ -153,20 +204,20 @@ fun MediaItemCard(
                 )
                 .then(
                     if (selectionMode) {
-                    Modifier.semantics {
-                        selected = isSelected
+                        Modifier.semantics {
+                            selected = isSelected
 
-                        stateDescription = when {
-                            isRangeStart -> "Range start, selected"
-                            isSelected && selectionNumber != null -> "Selected, number $selectionNumber"
+                            stateDescription = when {
+                                isRangeStart -> "Range start, selected"
+                                isSelected && selectionNumber != null -> "Selected, number $selectionNumber"
 
-                            isSelected -> "Selected"
-                            else -> "Not selected"
+                                isSelected -> "Selected"
+                                else -> "Not selected"
+                            }
                         }
-                    }
-                } else {
-                    Modifier
-                })
+                    } else {
+                        Modifier
+                    })
                 .combinedClickable(
                     interactionSource = null,
                     indication = indication,
