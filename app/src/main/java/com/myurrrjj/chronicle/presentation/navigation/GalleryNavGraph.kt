@@ -26,6 +26,7 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -34,6 +35,7 @@ import com.myurrrjj.chronicle.FaceSortingLabScreen
 import com.myurrrjj.chronicle.core.util.MediaIntents
 import com.myurrrjj.chronicle.core.util.hasFullMediaAccess
 import com.myurrrjj.chronicle.presentation.gallery.GalleryViewModel
+import com.myurrrjj.chronicle.presentation.gallery.components.ThumbnailOptimizationScreen
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEffect
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
 import com.myurrrjj.chronicle.presentation.gallery.screens.DetailScreen
@@ -168,17 +170,44 @@ fun GalleryNavGraph() {
             }
 
             composable<Gallery>(
-                enterTransition = { fadeIn(tween(300)) },
-                exitTransition = { fadeOut(tween(300, delayMillis = 90)) },
-                popEnterTransition = { fadeIn(tween(300)) },
-                popExitTransition = { fadeOut(tween(300)) }
+                enterTransition = {
+                    fadeIn(tween(300))
+                },
+                exitTransition = {
+                    fadeOut(tween(300, delayMillis = 90))
+                },
+                popEnterTransition = {
+                    fadeIn(tween(300))
+                },
+                popExitTransition = {
+                    fadeOut(tween(300))
+                }
             ) {
-                GalleryScreen(
-                    onRequestPermission = { permissionLauncher.launch(permissionToRequest) },
-                    viewModel = sharedViewModel,
-                    sharedTransitionScope = this@SharedTransitionLayout,
-                    animatedVisibilityScope = this@composable
-                )
+
+                val isOptimizing = sharedViewModel
+                    .isOptimizingThumbnails
+                    .collectAsStateWithLifecycle()
+                    .value
+
+                if (isOptimizing) {
+
+                    ThumbnailOptimizationScreen()
+
+                } else {
+
+                    GalleryScreen(
+                        onRequestPermission = {
+                            permissionLauncher.launch(
+                                permissionToRequest
+                            )
+                        },
+                        viewModel = sharedViewModel,
+                        sharedTransitionScope =
+                            this@SharedTransitionLayout,
+                        animatedVisibilityScope =
+                            this@composable
+                    )
+                }
             }
 
             composable<Detail>(

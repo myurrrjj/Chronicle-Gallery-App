@@ -88,20 +88,33 @@ fun MediaItemCard(
         media.thumbnailCacheKey,
         decodePx,
         isSharedTarget,
+        isDense,
         isMicroCell,
         isGridScrolling,
         isAlbumCoverTarget
     ) {
-        val rawKey = if (
-            ThumbnailConfig.enabled && isMicroCell
-        ) {
+
+        val rawSize = media.thumbnailCacheKey?.let {
+            ThumbnailConfig.rawSizeFor(
+                isDense = isDense,
+                isMicroCell = isMicroCell,
+                decodePx = decodePx
+            )
+        }
+
+        val rawKey = if (rawSize != null) {
             media.thumbnailCacheKey
         } else {
             null
         }
 
-        val thumbKey = if (rawKey != null) {
-            ThumbnailSizes.rawCacheKey(rawKey)
+        val thumbKey = if (
+            rawKey != null && rawSize != null
+        ) {
+            ThumbnailSizes.rawCacheKey(
+                revision = rawKey,
+                size = rawSize
+            )
         } else {
             ThumbnailSizes.cacheKey(
                 media.uriString,
@@ -125,21 +138,30 @@ fun MediaItemCard(
                         ?.get(MemoryCache.Key(fullKey)) != null
 
         if (hasFullInCache) {
+
             ImageRequest.Builder(context)
                 .data(media.uriString)
                 .memoryCacheKey(fullKey)
                 .placeholderMemoryCacheKey(thumbKey)
                 .build()
+
         } else {
+
             ImageRequest.Builder(context)
                 .data(media.uriString)
-                .size(decodePx)
+                .size(rawSize ?: decodePx)
                 .bitmapConfig(
-                    if (isMicroCell) Bitmap.Config.RGB_565
-                    else Bitmap.Config.ARGB_8888
+                    if (isMicroCell || rawKey != null) {
+                        Bitmap.Config.RGB_565
+                    } else {
+                        Bitmap.Config.ARGB_8888
+                    }
                 )
                 .memoryCacheKey(thumbKey)
-                .setParameter("is_thumbnail", true)
+                .setParameter(
+                    "is_thumbnail",
+                    true
+                )
                 .setParameter(
                     "scroll_check",
                     if (!isSharedTarget && !isAlbumCoverTarget) {
@@ -150,10 +172,19 @@ fun MediaItemCard(
                     memoryCacheKey = null
                 )
                 .apply {
-                    if (rawKey != null) {
+                    if (
+                        rawKey != null &&
+                        rawSize != null
+                    ) {
                         setParameter(
                             "raw_thumbnail_key",
                             rawKey,
+                            memoryCacheKey = null
+                        )
+
+                        setParameter(
+                            "raw_thumbnail_size",
+                            rawSize,
                             memoryCacheKey = null
                         )
                     }

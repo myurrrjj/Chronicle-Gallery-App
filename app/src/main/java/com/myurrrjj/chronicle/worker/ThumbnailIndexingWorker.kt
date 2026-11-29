@@ -9,8 +9,9 @@ import androidx.core.net.toUri
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.myurrrjj.chronicle.core.util.RawThumbnailStore
+import androidx.work.workDataOf
 import com.myurrrjj.chronicle.core.util.RawThumbnailCodec
+import com.myurrrjj.chronicle.core.util.RawThumbnailStore
 import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.core.util.hasFullMediaAccess
 import com.myurrrjj.chronicle.domain.repository.MediaRepository
@@ -42,8 +43,9 @@ class ThumbnailIndexingWorker @AssistedInject constructor(
         }
 
     private suspend fun synchronize(): Result {
+
         if (
-            !ThumbnailConfig.USE_RAW_THUMBNAILS ||
+            !ThumbnailConfig.enabled ||
             ThumbnailConfig.isBenchmarkComparison ||
             Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
             !hasFullMediaAccess(applicationContext)
@@ -52,11 +54,21 @@ class ThumbnailIndexingWorker @AssistedInject constructor(
         }
 
         try {
+            val sizes = ThumbnailConfig.enabledSizes
+
+            if (sizes.isEmpty()) {
+                return Result.success()
+            }
+
             val media = mediaRepository.getAllMedia().first()
+
+            val maxItems = sizes.maxOf {
+                ThumbnailConfig.maxItems(it)
+            }
 
             val targets = media.asSequence()
                 .filter { it.thumbnailCacheKey != null }
-                .take(MAX_THUMBNAILS)
+                .take(maxItems)
                 .toList()
 
             if (media.isNotEmpty() && targets.isEmpty()) {
@@ -67,27 +79,40 @@ class ThumbnailIndexingWorker @AssistedInject constructor(
                 return Result.success()
             }
 
-            val keepKeys = targets
-                .mapNotNull { it.thumbnailCacheKey }
-                .toSet()
-
             thumbnailStore.deleteExperimentalCaches()
-            thumbnailStore.prune(keepKeys)
+
+            for (size in sizes) {
+                val keepKeys = targets
+                    .take(ThumbnailConfig.maxItems(size))
+                    .mapNotNull { it.thumbnailCacheKey }
+                    .toSet()
+
+                thumbnailStore.prune(
+                    size = size,
+                    keepKeys = keepKeys
+                )
+            }
 
             val resolver = applicationContext.contentResolver
-
-            val size = Size(
-                RawThumbnailCodec.SIZE,
-                RawThumbnailCodec.SIZE
-            )
-
             val start = SystemClock.elapsedRealtime()
 
-            var generated = 0
-            var reused = 0
+            val startupCount = minOf(
+                ThumbnailConfig.STARTUP_ITEMS,
+                targets.size
+            )
+
+            val generated = sizes
+                .associateWith { 0 }
+                .toMutableMap()
+
+            val reused = sizes
+                .associateWith { 0 }
+                .toMutableMap()
+
             var failed = 0
 
-            for (item in targets) {
+            for ((index, item) in targets.withIndex()) {
+
                 currentCoroutineContext().ensureActive()
 
                 if (
@@ -103,54 +128,101 @@ class ThumbnailIndexingWorker @AssistedInject constructor(
 
                 val key = item.thumbnailCacheKey ?: continue
 
-                if (thumbnailStore.isCached(key)) {
-                    reused++
-                    continue
+                val missingSizes = sizes.filter { size ->
+
+                    if (index >= ThumbnailConfig.maxItems(size)) {
+                        false
+                    } else if (
+                        thumbnailStore.isCached(key, size)
+                    ) {
+                        reused[size] =
+                            reused.getValue(size) + 1
+
+                        false
+                    } else {
+                        true
+                    }
                 }
 
-                val bitmap = try {
-                    resolver.loadThumbnail(
-                        item.uriString.toUri(),
-                        size,
+                if (missingSizes.isNotEmpty()) {
+
+                    val sourceSize = missingSizes.maxOrNull()!!
+
+                    val bitmap = try {
+                        resolver.loadThumbnail(
+                            item.uriString.toUri(),
+                            Size(sourceSize, sourceSize),
+                            null
+                        )
+
+                    } catch (_: IOException) {
                         null
-                    )
-                } catch (_: IOException) {
-                    failed++
-                    continue
-                } catch (_: IllegalArgumentException) {
-                    failed++
-                    continue
-                }
 
-                try {
-                    currentCoroutineContext().ensureActive()
-
-                    if (!hasFullMediaAccess(applicationContext)) {
-                        return Result.success()
+                    } catch (_: IllegalArgumentException) {
+                        null
                     }
 
-                    thumbnailStore.write(key, bitmap)
-                    generated++
+                    if (bitmap == null) {
+                        failed += missingSizes.size
 
-                } finally {
-                    bitmap.recycle()
+                    } else {
+                        try {
+                            for (size in missingSizes) {
+
+                                currentCoroutineContext()
+                                    .ensureActive()
+
+                                if (
+                                    !hasFullMediaAccess(
+                                        applicationContext
+                                    )
+                                ) {
+                                    return Result.success()
+                                }
+
+                                thumbnailStore.write(
+                                    cacheKey = key,
+                                    bitmap = bitmap,
+                                    size = size
+                                )
+
+                                generated[size] =
+                                    generated.getValue(size) + 1
+                            }
+
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+
+                if (index + 1 == startupCount) {
+                    setProgress(
+                        workDataOf(
+                            KEY_STARTUP_READY to true
+                        )
+                    )
                 }
             }
 
             Log.i(
                 TAG,
                 "Completed: generated=$generated, " +
-                        "reused=$reused, failed=$failed, " +
+                        "reused=$reused, " +
+                        "failed=$failed, " +
                         "total=${targets.size}, " +
-                        "elapsed=${SystemClock.elapsedRealtime() - start}ms"
+                        "elapsed=" +
+                        "${SystemClock.elapsedRealtime() - start}ms"
             )
 
             return Result.success()
 
         } catch (e: CancellationException) {
             throw e
+
         } catch (_: SecurityException) {
             return Result.success()
+
         } catch (e: Exception) {
             Log.e(TAG, "Thumbnail indexing failed", e)
 
@@ -163,11 +235,16 @@ class ThumbnailIndexingWorker @AssistedInject constructor(
     }
 
     companion object {
+
         const val WORK_NAME = "thumbnail_indexing"
 
+        const val KEY_STARTUP_READY =
+            "thumbnail_startup_ready"
+
         private const val TAG = "ThumbnailIndexing"
-        private const val MAX_THUMBNAILS = 16_384
-        private const val MAX_RUNTIME_MS = 7 * 60 * 1000L
+
+        private const val MAX_RUNTIME_MS =
+            7 * 60 * 1000L
 
         private val syncMutex = Mutex()
     }

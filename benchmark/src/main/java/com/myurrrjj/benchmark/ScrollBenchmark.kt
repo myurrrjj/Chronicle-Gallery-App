@@ -35,10 +35,16 @@ private const val IDLE_TIMEOUT_MS = 1_000L
 
 private fun MacrobenchmarkScope.grantMediaPermissions() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        device.executeShellCommand("pm grant $packageName android.permission.READ_MEDIA_IMAGES")
-        device.executeShellCommand("pm grant $packageName android.permission.READ_MEDIA_VIDEO")
+        device.executeShellCommand(
+            "pm grant $packageName android.permission.READ_MEDIA_IMAGES"
+        )
+        device.executeShellCommand(
+            "pm grant $packageName android.permission.READ_MEDIA_VIDEO"
+        )
     } else {
-        device.executeShellCommand("pm grant $packageName android.permission.READ_EXTERNAL_STORAGE")
+        device.executeShellCommand(
+            "pm grant $packageName android.permission.READ_EXTERNAL_STORAGE"
+        )
     }
 }
 
@@ -47,7 +53,12 @@ private fun MacrobenchmarkScope.waitForUi() {
 }
 
 private fun MacrobenchmarkScope.galleryNode(): UiObject2 =
-    checkNotNull(device.wait(Until.findObject(By.pkg(TARGET_PACKAGE)), FIND_TIMEOUT_MS)) {
+    checkNotNull(
+        device.wait(
+            Until.findObject(By.pkg(TARGET_PACKAGE)),
+            FIND_TIMEOUT_MS
+        )
+    ) {
         "No accessibility node found for $TARGET_PACKAGE within ${FIND_TIMEOUT_MS}ms"
     }
 
@@ -59,28 +70,41 @@ private fun MacrobenchmarkScope.pinch(open: Boolean) {
         try {
             galleryNode().apply {
                 setGestureMargin(device.displayWidth / 10)
+
                 if (open) {
-                    pinchOpen(PINCH_PERCENT, PINCH_SPEED_PX_PER_SEC)
+                    pinchOpen(
+                        PINCH_PERCENT,
+                        PINCH_SPEED_PX_PER_SEC
+                    )
                 } else {
-                    pinchClose(PINCH_PERCENT, PINCH_SPEED_PX_PER_SEC)
+                    pinchClose(
+                        PINCH_PERCENT,
+                        PINCH_SPEED_PX_PER_SEC
+                    )
                 }
             }
+
             waitForUi()
             SystemClock.sleep(REGROUP_SETTLE_MS)
             waitForUi()
+
             return
+
         } catch (e: StaleObjectException) {
             lastError = e
+
             Log.w(
                 TAG,
                 "$name hit a stale node (attempt ${attempt + 1}/$MAX_GESTURE_ATTEMPTS), re-resolving"
             )
+
             waitForUi()
         }
     }
 
     throw AssertionError(
-        "$name failed after $MAX_GESTURE_ATTEMPTS attempts: node kept going stale", lastError
+        "$name failed after $MAX_GESTURE_ATTEMPTS attempts: node kept going stale",
+        lastError
     )
 }
 
@@ -106,144 +130,225 @@ private fun MacrobenchmarkScope.launchGallery(
     SystemClock.sleep(REGROUP_SETTLE_MS)
 }
 
-private fun MacrobenchmarkScope.scrollVerticalCycle(upSwipes: Int, downSwipes: Int) {
+private fun MacrobenchmarkScope.scrollVerticalCycle(
+    upSwipes: Int,
+    downSwipes: Int
+) {
     galleryNode()
+
     val centerX = device.displayWidth / 2
     val bottomY = (device.displayHeight * 0.78f).toInt()
     val topY = (device.displayHeight * 0.25f).toInt()
 
     repeat(upSwipes) {
-        device.swipe(centerX, bottomY, centerX, topY, SWIPE_STEPS)
+        device.swipe(
+            centerX,
+            bottomY,
+            centerX,
+            topY,
+            SWIPE_STEPS
+        )
+
         waitForUi()
     }
 
     repeat(downSwipes) {
-        device.swipe(centerX, topY, centerX, bottomY, SWIPE_STEPS)
+        device.swipe(
+            centerX,
+            topY,
+            centerX,
+            bottomY,
+            SWIPE_STEPS
+        )
+
         waitForUi()
     }
 }
 
-private fun MacrobenchmarkScope.sustainedFling(up: Boolean, bursts: Int) {
+private fun MacrobenchmarkScope.sustainedFling(
+    up: Boolean,
+    bursts: Int
+) {
     galleryNode()
+
     val centerX = device.displayWidth / 2
-    val startY =
-        if (up) (device.displayHeight * 0.78f).toInt() else (device.displayHeight * 0.22f).toInt()
-    val endY =
-        if (up) (device.displayHeight * 0.22f).toInt() else (device.displayHeight * 0.78f).toInt()
+
+    val startY = if (up) {
+        (device.displayHeight * 0.78f).toInt()
+    } else {
+        (device.displayHeight * 0.22f).toInt()
+    }
+
+    val endY = if (up) {
+        (device.displayHeight * 0.22f).toInt()
+    } else {
+        (device.displayHeight * 0.78f).toInt()
+    }
 
     repeat(bursts) {
-        device.swipe(centerX, startY, centerX, endY, FLING_STEPS)
+        device.swipe(
+            centerX,
+            startY,
+            centerX,
+            endY,
+            FLING_STEPS
+        )
+
         SystemClock.sleep(FLING_CHAIN_DELAY_MS)
     }
+
     device.waitForIdle(2_000L)
 }
 
 @RunWith(AndroidJUnit4::class)
 class GalleryCombinedPerformanceBenchmark {
+
     @get:Rule
     val benchmarkRule = MacrobenchmarkRule()
 
     @OptIn(ExperimentalMetricApi::class)
     @Test
-    fun scrollAndPinchFullJourney() = benchmarkRule.measureRepeated(
-        packageName = TARGET_PACKAGE,
-        metrics = listOf(
-            FrameTimingMetric(), MemoryUsageMetric(mode = MemoryUsageMetric.Mode.Max)
-        ),
-        compilationMode = CompilationMode.Partial(),
-        startupMode = null,
-        iterations = 5,
-        setupBlock = {
-            killProcess()
-            pressHome()
-            grantMediaPermissions()
-            startActivityAndWait()
-            waitForUi()
-        }) {
-        scrollVerticalCycle(3, 3)
-        pinch(false)
-        pinch(false)
-        scrollVerticalCycle(2, 2)
-        pinch(true)
-        pinch(true)
-    }
-
-    @OptIn(ExperimentalMetricApi::class)
-    @Test
-    fun scrollMonthOnly() = benchmarkRule.measureRepeated(
-        packageName = TARGET_PACKAGE,
-        metrics = listOf(
-            FrameTimingMetric(), MemoryUsageMetric(mode = MemoryUsageMetric.Mode.Max)
-        ),
-        compilationMode = CompilationMode.Partial(),
-        startupMode = null,
-        iterations = 5,
-        setupBlock = {
-            killProcess()
-            pressHome()
-            grantMediaPermissions()
-            startActivityAndWait()
-            waitForUi()
-            pinch(false)
-        }) {
-        scrollVerticalCycle(4, 4)
-    }
-
-    @OptIn(ExperimentalMetricApi::class)
-    @Test
-    fun scrollYearCold() = benchmarkRule.measureRepeated(
-        packageName = TARGET_PACKAGE,
-        metrics = listOf(
-            FrameTimingMetric(), MemoryUsageMetric(mode = MemoryUsageMetric.Mode.Max)
-        ),
-        compilationMode = CompilationMode.Partial(),
-        startupMode = null,
-        iterations = 5,
-        setupBlock = {
-            killProcess()
-            pressHome()
-            grantMediaPermissions()
-            startActivityAndWait()
-            waitForUi()
-            pinch(open = false)
-            pinch(open = false)
-        }) {
-        scrollVerticalCycle(upSwipes = 5, downSwipes = 5)
-    }
-
-    @OptIn(ExperimentalMetricApi::class)
-    @Test
-    fun scrollYearAfterDay() = benchmarkRule.measureRepeated(
-        packageName = TARGET_PACKAGE,
-        metrics = listOf(
-            FrameTimingMetric(), MemoryUsageMetric(mode = MemoryUsageMetric.Mode.Max)
-        ),
-        compilationMode = CompilationMode.Partial(),
-        startupMode = null,
-        iterations = 5,
-        setupBlock = {
-            killProcess()
-            pressHome()
-            grantMediaPermissions()
-            startActivityAndWait()
-            waitForUi()
+    fun scrollAndPinchFullJourney() =
+        benchmarkRule.measureRepeated(
+            packageName = TARGET_PACKAGE,
+            metrics = listOf(
+                FrameTimingMetric(),
+                MemoryUsageMetric(
+                    mode = MemoryUsageMetric.Mode.Max
+                )
+            ),
+            compilationMode = CompilationMode.Partial(),
+            startupMode = null,
+            iterations = 5,
+            setupBlock = {
+                killProcess()
+                pressHome()
+                grantMediaPermissions()
+                launchGallery("DAY")
+            }
+        ) {
             scrollVerticalCycle(3, 3)
             pinch(false)
             pinch(false)
-        }) {
-        scrollVerticalCycle(5, 5)
-    }
+            scrollVerticalCycle(2, 2)
+            pinch(true)
+            pinch(true)
+        }
+
+    @OptIn(ExperimentalMetricApi::class)
+    @Test
+    fun scrollMonthOnly() =
+        benchmarkRule.measureRepeated(
+            packageName = TARGET_PACKAGE,
+            metrics = listOf(
+                FrameTimingMetric(),
+                MemoryUsageMetric(
+                    mode = MemoryUsageMetric.Mode.Max
+                )
+            ),
+            compilationMode = CompilationMode.Partial(),
+            startupMode = null,
+            iterations = 5,
+            setupBlock = {
+                killProcess()
+                pressHome()
+                grantMediaPermissions()
+                launchGallery("DAY")
+                pinch(false)
+            }
+        ) {
+            scrollVerticalCycle(4, 4)
+        }
+
+    @OptIn(ExperimentalMetricApi::class)
+    @Test
+    fun scrollYearCold() =
+        benchmarkRule.measureRepeated(
+            packageName = TARGET_PACKAGE,
+            metrics = listOf(
+                FrameTimingMetric(),
+                MemoryUsageMetric(
+                    mode = MemoryUsageMetric.Mode.Max
+                )
+            ),
+            compilationMode = CompilationMode.Partial(),
+            startupMode = null,
+            iterations = 5,
+            setupBlock = {
+                killProcess()
+                pressHome()
+                grantMediaPermissions()
+                launchGallery("DAY")
+                pinch(open = false)
+                pinch(open = false)
+            }
+        ) {
+            scrollVerticalCycle(
+                upSwipes = 5,
+                downSwipes = 5
+            )
+        }
+
+    @OptIn(ExperimentalMetricApi::class)
+    @Test
+    fun scrollYearAfterDay() =
+        benchmarkRule.measureRepeated(
+            packageName = TARGET_PACKAGE,
+            metrics = listOf(
+                FrameTimingMetric(),
+                MemoryUsageMetric(
+                    mode = MemoryUsageMetric.Mode.Max
+                )
+            ),
+            compilationMode = CompilationMode.Partial(),
+            startupMode = null,
+            iterations = 5,
+            setupBlock = {
+                killProcess()
+                pressHome()
+                grantMediaPermissions()
+                launchGallery("DAY")
+                scrollVerticalCycle(3, 3)
+                pinch(false)
+                pinch(false)
+            }
+        ) {
+            scrollVerticalCycle(5, 5)
+        }
 
     @Test
     fun sustainedFlingYearUp() =
-        benchmarkYear("native")
+        benchmarkGrid(
+            mode = "YEAR",
+            pipeline = "native"
+        )
 
     @Test
     fun sustainedFlingYearRawUp() =
-        benchmarkYear("raw")
+        benchmarkGrid(
+            mode = "YEAR",
+            pipeline = "raw"
+        )
+
+    @Test
+    fun sustainedFlingMonthUp() =
+        benchmarkGrid(
+            mode = "MONTH",
+            pipeline = "native"
+        )
+
+    @Test
+    fun sustainedFlingMonthRawUp() =
+        benchmarkGrid(
+            mode = "MONTH",
+            pipeline = "raw"
+        )
 
     @OptIn(ExperimentalMetricApi::class)
-    private fun benchmarkYear(pipeline: String) {
+    private fun benchmarkGrid(
+        mode: String,
+        pipeline: String
+    ) {
         benchmarkRule.measureRepeated(
             packageName = TARGET_PACKAGE,
             metrics = listOf(
@@ -261,38 +366,20 @@ class GalleryCombinedPerformanceBenchmark {
                 grantMediaPermissions()
 
                 launchGallery(
-                    mode = "YEAR",
+                    mode = mode,
                     pipeline = pipeline
                 )
             }
         ) {
-            sustainedFling(up = true, bursts = 8)
-            sustainedFling(up = false, bursts = 8)
+            sustainedFling(
+                up = true,
+                bursts = 8
+            )
+
+            sustainedFling(
+                up = false,
+                bursts = 8
+            )
         }
     }
-
-
-
-    @OptIn(ExperimentalMetricApi::class)
-    @Test
-    fun sustainedFlingMonthUp() = benchmarkRule.measureRepeated(
-        packageName = TARGET_PACKAGE,
-        metrics = listOf(
-            FrameTimingMetric(), MemoryUsageMetric(mode = MemoryUsageMetric.Mode.Max)
-        ),
-        compilationMode = CompilationMode.Partial(),
-        startupMode = null,
-        iterations = 5,
-        setupBlock = {
-            killProcess()
-            pressHome()
-            grantMediaPermissions()
-            launchGallery("MONTH")
-        }) {
-        sustainedFling(up = true, bursts = 8)
-        sustainedFling(up = false, bursts = 8)
-    }
-
-
-
 }

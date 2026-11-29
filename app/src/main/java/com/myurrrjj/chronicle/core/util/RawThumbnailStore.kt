@@ -13,22 +13,36 @@ class RawThumbnailStore @Inject constructor(
 ) {
     private val root = context.noBackupFilesDir
 
-    private val directory = root
-        .resolve("raw_thumbnails_v1")
-        .resolve("128")
+    private val cacheDirectory =
+        root.resolve("raw_thumbnails_v1")
 
-    internal fun fileFor(cacheKey: String): File =
-        directory.resolve("$cacheKey.rgb565")
+    private fun directory(size: Int): File =
+        cacheDirectory.resolve(size.toString())
 
-    fun isCached(cacheKey: String): Boolean {
-        val file = fileFor(cacheKey)
+    internal fun fileFor(
+        cacheKey: String,
+        size: Int
+    ): File =
+        directory(size).resolve("$cacheKey.rgb565")
+
+    fun isCached(
+        cacheKey: String,
+        size: Int
+    ): Boolean {
+        val file = fileFor(cacheKey, size)
 
         return file.isFile &&
-                file.length() == RawThumbnailCodec.BYTE_COUNT.toLong()
+                file.length() ==
+                RawThumbnailCodec.byteCount(size).toLong()
     }
 
-    fun write(cacheKey: String, bitmap: Bitmap) {
-        val target = fileFor(cacheKey)
+    fun write(
+        cacheKey: String,
+        bitmap: Bitmap,
+        size: Int
+    ) {
+        val directory = directory(size)
+        val target = fileFor(cacheKey, size)
 
         check(directory.mkdirs() || directory.isDirectory)
 
@@ -39,24 +53,36 @@ class RawThumbnailStore @Inject constructor(
         )
 
         try {
-            RawThumbnailCodec.write(bitmap, temporary)
+            RawThumbnailCodec.write(
+                source = bitmap,
+                file = temporary,
+                size = size
+            )
 
             check(
                 temporary.length() ==
-                        RawThumbnailCodec.BYTE_COUNT.toLong()
+                        RawThumbnailCodec.byteCount(size).toLong()
             )
 
             check(temporary.renameTo(target))
+
         } finally {
             temporary.delete()
         }
     }
 
-    fun prune(keepKeys: Set<String>) {
-        directory.listFiles()?.forEach { file ->
+    fun prune(
+        size: Int,
+        keepKeys: Set<String>
+    ) {
+        directory(size).listFiles()?.forEach { file ->
+
             val shouldDelete = when (file.extension) {
-                "rgb565" -> file.nameWithoutExtension !in keepKeys
+                "rgb565" ->
+                    file.nameWithoutExtension !in keepKeys
+
                 "tmp" -> true
+
                 else -> false
             }
 

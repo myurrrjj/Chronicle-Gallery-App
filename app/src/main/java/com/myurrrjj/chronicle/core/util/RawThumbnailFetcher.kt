@@ -15,6 +15,7 @@ import java.io.IOException
 
 internal class RawThumbnailFetcher(
     private val file: File,
+    private val size: Int,
     private val options: Options
 ) : Fetcher {
 
@@ -22,7 +23,10 @@ internal class RawThumbnailFetcher(
         Trace.beginSection("thumb:raw")
 
         return try {
-            val bitmap = RawThumbnailCodec.read(file)
+            val bitmap = RawThumbnailCodec.read(
+                file = file,
+                size = size
+            )
 
             if (!ThumbnailConfig.mediaAccessGranted) {
                 bitmap.recycle()
@@ -36,12 +40,16 @@ internal class RawThumbnailFetcher(
                 isSampled = true,
                 dataSource = DataSource.DISK
             )
+
         } catch (e: CancellationException) {
             throw e
+
         } catch (_: IOException) {
             null
+
         } catch (_: IllegalStateException) {
             null
+
         } finally {
             Trace.endSection()
         }
@@ -56,26 +64,40 @@ internal class RawThumbnailFetcher(
             options: Options,
             imageLoader: ImageLoader
         ): Fetcher? {
-            if (
-                !ThumbnailConfig.enabled ||
-                !ThumbnailConfig.mediaAccessGranted
-            ) return null
+
+            if (!ThumbnailConfig.mediaAccessGranted) {
+                return null
+            }
 
             if (
                 data.scheme != "content" ||
                 data.authority != MediaStore.AUTHORITY
-            ) return null
+            ) {
+                return null
+            }
 
             if (
-                options.parameters.value<Boolean>("is_thumbnail") != true
-            ) return null
+                options.parameters
+                    .value<Boolean>("is_thumbnail") != true
+            ) {
+                return null
+            }
+
+            val size = options.parameters
+                .value<Int>("raw_thumbnail_size")
+                ?: return null
+
+            if (!ThumbnailConfig.enabledFor(size)) {
+                return null
+            }
 
             val cacheKey = options.parameters
                 .value<String>("raw_thumbnail_key")
                 ?: return null
 
             return RawThumbnailFetcher(
-                file = store.fileFor(cacheKey),
+                file = store.fileFor(cacheKey, size),
+                size = size,
                 options = options
             )
         }

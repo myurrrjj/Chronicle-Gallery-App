@@ -1,21 +1,20 @@
 package com.myurrrjj.chronicle.presentation.gallery
 
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.viewModelScope
-import androidx.work.WorkManager
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import coil.ImageLoader
-import com.myurrrjj.chronicle.worker.ThumbnailIndexingWorker
-import kotlinx.coroutines.guava.await
-import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryUiConfig
 import com.myurrrjj.chronicle.core.indexing.FaceIndexingController
 import com.myurrrjj.chronicle.core.indexing.LocationIndexingController
 import com.myurrrjj.chronicle.core.indexing.SearchIndexingController
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
+import com.myurrrjj.chronicle.core.util.RawThumbnailStore
 import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.MediaAsset
@@ -29,9 +28,11 @@ import com.myurrrjj.chronicle.presentation.gallery.components.DetailAction
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEffect
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryState
+import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryUiConfig
 import com.myurrrjj.chronicle.presentation.gallery.model.Album
 import com.myurrrjj.chronicle.presentation.gallery.model.GalleryTab
 import com.myurrrjj.chronicle.presentation.gallery.model.OthersSelection
+import com.myurrrjj.chronicle.worker.ThumbnailIndexingWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -45,6 +46,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
@@ -54,8 +57,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -70,7 +75,8 @@ class GalleryViewModel @Inject constructor(
     private val getFilteredMediaUseCase: GetFilteredMediaUseCase,
     private val locationIndexingController: LocationIndexingController,
     private val searchIndexingController: SearchIndexingController,
-    private val imageLoader: ImageLoader
+    private val imageLoader: ImageLoader,
+    private val thumbnailStore: RawThumbnailStore
 ) : BaseViewModel<GalleryEvent, GalleryState, GalleryEffect>() {
     private var isFirstSettingsLoad = true
     private var autoStartChecked = false
@@ -82,6 +88,12 @@ class GalleryViewModel @Inject constructor(
     private val manualMediaRefresh = Channel<Unit>(Channel.CONFLATED)
     private var hasLoadedMedia = false
 
+
+    private val _isOptimizingThumbnails =
+        MutableStateFlow(false)
+
+    val isOptimizingThumbnails =
+        _isOptimizingThumbnails.asStateFlow()
     init {
         observeFavorites()
         observePeopleClusters()
@@ -370,14 +382,105 @@ class GalleryViewModel @Inject constructor(
             else -> state.contentState.masterMediaList
         }
     }
+    private suspend fun prepareThumbnailStartup(
+        media: List<MediaAsset>
+    ): Boolean {
 
-    private suspend fun requestThumbnailIndexing() {
         if (
             !ThumbnailConfig.enabled ||
-            ThumbnailConfig.isBenchmarkComparison
-        ) return
+            ThumbnailConfig.isBenchmarkComparison ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            media.isEmpty()
+        ) {
+            return false
+        }
+
+        var indexingRequested = false
 
         try {
+            val sizes = ThumbnailConfig.enabledSizes
+
+            val needsPreparation = withContext(Dispatchers.IO) {
+
+                media.asSequence()
+                    .mapNotNull { it.thumbnailCacheKey }
+                    .take(ThumbnailConfig.STARTUP_ITEMS)
+                    .any { key ->
+                        sizes.any { size ->
+                            !thumbnailStore.isCached(key, size)
+                        }
+                    }
+            }
+
+            if (!needsPreparation) {
+                return false
+            }
+
+            _isOptimizingThumbnails.value = true
+
+            withTimeoutOrNull(
+                ThumbnailConfig.STARTUP_TIMEOUT_MS
+            ) {
+                indexingRequested =
+                    requestThumbnailIndexing()
+
+                if (indexingRequested) {
+
+                    workManager
+                        .getWorkInfosForUniqueWorkFlow(
+                            ThumbnailIndexingWorker.WORK_NAME
+                        )
+                        .first { workInfos ->
+
+                            val startupReady = workInfos.any {
+                                it.state == WorkInfo.State.RUNNING &&
+                                        it.progress.getBoolean(
+                                            ThumbnailIndexingWorker
+                                                .KEY_STARTUP_READY,
+                                            false
+                                        )
+                            }
+
+                            val hasPendingWork = workInfos.any {
+                                it.state == WorkInfo.State.RUNNING ||
+                                        it.state == WorkInfo.State.ENQUEUED ||
+                                        it.state == WorkInfo.State.BLOCKED
+                            }
+
+                            startupReady || !hasPendingWork
+                        }
+                }
+            }
+
+        } catch (e: CancellationException) {
+            throw e
+
+        } catch (e: Exception) {
+            Log.w(
+                "GalleryViewModel",
+                "Thumbnail startup preparation failed",
+                e
+            )
+
+        } finally {
+            _isOptimizingThumbnails.value = false
+        }
+
+        return indexingRequested
+    }
+    private suspend fun requestThumbnailIndexing(): Boolean {
+
+        if (
+            !ThumbnailConfig.enabled ||
+            ThumbnailConfig.isBenchmarkComparison ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            !uiState.value.configState.hasPermission
+        ) {
+            return false
+        }
+
+        return try {
+
             val pendingQuery = WorkQuery.Builder
                 .fromUniqueWorkNames(
                     listOf(ThumbnailIndexingWorker.WORK_NAME)
@@ -390,11 +493,13 @@ class GalleryViewModel @Inject constructor(
                 )
                 .build()
 
-            if (
-                workManager.getWorkInfos(pendingQuery)
-                    .await()
-                    .isNotEmpty()
-            ) return
+            val pendingWork = workManager
+                .getWorkInfos(pendingQuery)
+                .await()
+
+            if (pendingWork.isNotEmpty()) {
+                return true
+            }
 
             val request =
                 OneTimeWorkRequestBuilder<ThumbnailIndexingWorker>()
@@ -412,16 +517,23 @@ class GalleryViewModel @Inject constructor(
                 request
             ).result.await()
 
+            true
+
         } catch (e: CancellationException) {
             throw e
+
         } catch (e: Exception) {
             Log.e(
                 "GalleryViewModel",
                 "Couldn't schedule thumbnail indexing",
                 e
             )
+
+            false
         }
     }
+
+
     private fun observePeopleClusters() {
         viewModelScope.launch {
             faceRepository.getAllClusters().collect { clusters ->
@@ -841,59 +953,104 @@ class GalleryViewModel @Inject constructor(
 
 
     private suspend fun refreshMedia() {
-        if (!uiState.value.configState.hasPermission) return
+
+        if (!uiState.value.configState.hasPermission) {
+            return
+        }
 
         setState {
             copy(
                 configState = configState.copy(
-                    isLoading = !hasLoadedMedia, error = null
+                    isLoading = !hasLoadedMedia,
+                    error = null
                 )
             )
         }
 
         try {
             val media = mediaRepository.getAllMedia().first()
+
+            val indexingRequested = if (!hasLoadedMedia) {
+                prepareThumbnailStartup(media)
+            } else {
+                false
+            }
+
+            if (!uiState.value.configState.hasPermission) {
+                return
+            }
+
             val stateSnapshot = uiState.value
 
-            val (immutableMedia, processedAlbums, newDisplayedList, initialGrouped) = withContext(
-                Dispatchers.Default
-            ) {
+            val (
+                immutableMedia,
+                processedAlbums,
+                newDisplayedList,
+                initialGrouped
+            ) = withContext(Dispatchers.Default) {
 
                 val immMedia = media.toImmutableList()
 
-                val albums =
-                    immMedia.groupBy { it.folderName ?: "Unknown" }.map { (folderName, items) ->
+                val albums = immMedia
+                    .groupBy {
+                        it.folderName ?: "Unknown"
+                    }
+                    .map { (folderName, items) ->
                         Album(
-                            name = folderName, mediaCount = items.size, coverMedia = items.first()
+                            name = folderName,
+                            mediaCount = items.size,
+                            coverMedia = items.first()
                         )
-                    }.sortedBy { it.name }.toImmutableList()
+                    }
+                    .sortedBy { it.name }
+                    .toImmutableList()
 
                 val displayed = when {
+
                     stateSnapshot.interactionState.openedAlbum != null -> {
                         immMedia.filter {
-                            (it.folderName
-                                ?: "Unknown") == stateSnapshot.interactionState.openedAlbum.name
+                            (it.folderName ?: "Unknown") ==
+                                    stateSnapshot.interactionState
+                                        .openedAlbum.name
                         }.toImmutableList()
                     }
 
-                    stateSnapshot.interactionState.openedPersonCluster != null -> {
+                    stateSnapshot.interactionState
+                        .openedPersonCluster != null -> {
+
                         stateSnapshot.contentState.displayedMediaList
                     }
 
-                    else -> when (stateSnapshot.interactionState.selectedTab) {
+                    else -> when (
+                        stateSnapshot.interactionState.selectedTab
+                    ) {
+
                         GalleryTab.ALL -> immMedia
 
-                        GalleryTab.VIDEOS -> immMedia.filter { it.isVideo }.toImmutableList()
+                        GalleryTab.VIDEOS -> {
+                            immMedia.filter {
+                                it.isVideo
+                            }.toImmutableList()
+                        }
 
                         GalleryTab.ALBUMS -> persistentListOf()
 
                         GalleryTab.OTHERS -> {
-                            if (stateSnapshot.interactionState.othersSelection == OthersSelection.FAVOURITES) {
-                                val favouriteIds = stateSnapshot.contentState.favoriteMediaIds
+
+                            if (
+                                stateSnapshot.interactionState
+                                    .othersSelection ==
+                                OthersSelection.FAVOURITES
+                            ) {
+
+                                val favouriteIds =
+                                    stateSnapshot.contentState
+                                        .favoriteMediaIds
 
                                 immMedia.filter {
                                     it.id in favouriteIds
                                 }.toImmutableList()
+
                             } else {
                                 persistentListOf()
                             }
@@ -902,10 +1059,20 @@ class GalleryViewModel @Inject constructor(
                 }
 
                 val grouped = groupMediaUseCase(
-                    displayed, stateSnapshot.configState.currentViewMode
+                    displayed,
+                    stateSnapshot.configState.currentViewMode
                 )
 
-                Quadruple(immMedia, albums, displayed, grouped)
+                Quadruple(
+                    immMedia,
+                    albums,
+                    displayed,
+                    grouped
+                )
+            }
+
+            if (!uiState.value.configState.hasPermission) {
+                return
             }
 
             hasLoadedMedia = true
@@ -913,8 +1080,10 @@ class GalleryViewModel @Inject constructor(
             setState {
                 copy(
                     configState = configState.copy(
-                        isLoading = false, error = null
-                    ), contentState = contentState.copy(
+                        isLoading = false,
+                        error = null
+                    ),
+                    contentState = contentState.copy(
                         masterMediaList = immutableMedia,
                         displayedMediaList = newDisplayedList,
                         groupedMedia = initialGrouped,
@@ -923,8 +1092,11 @@ class GalleryViewModel @Inject constructor(
                 )
             }
 
+            if (!indexingRequested) {
+                requestThumbnailIndexing()
+            }
+
             requestSearchIndexing()
-            requestThumbnailIndexing()
 
             if (!autoStartChecked) {
                 autoStartChecked = true
@@ -933,19 +1105,25 @@ class GalleryViewModel @Inject constructor(
 
         } catch (e: CancellationException) {
             throw e
+
         } catch (e: Exception) {
-            Log.e("GalleryViewModel", "Media refresh failed", e)
+
+            Log.e(
+                "GalleryViewModel",
+                "Media refresh failed",
+                e
+            )
 
             setState {
                 copy(
                     configState = configState.copy(
-                        isLoading = false, error = "Couldn't refresh the media library."
+                        isLoading = false,
+                        error = "Couldn't refresh the media library."
                     )
                 )
             }
         }
     }
-
     private suspend fun requestSearchIndexing() {
         try {
             searchIndexingController.enqueue()

@@ -12,52 +12,86 @@ import kotlin.coroutines.coroutineContext
 
 internal object RawThumbnailCodec {
 
-    const val SIZE = 128
-    const val BYTE_COUNT = SIZE * SIZE * 2
-
     private val buffers = ThreadLocal.withInitial {
-        ByteBuffer.allocate(BYTE_COUNT)
+        mutableMapOf<Int, ByteBuffer>()
     }
 
-    fun write(source: Bitmap, file: File) {
-        val readable = if (source.config == Bitmap.Config.HARDWARE) {
-            checkNotNull(source.copy(Bitmap.Config.ARGB_8888, false))
+    fun byteCount(size: Int): Int {
+        require(
+            size == ThumbnailConfig.YEAR_SIZE ||
+                    size == ThumbnailConfig.MONTH_SIZE
+        )
+
+        return size * size * 2
+    }
+
+    private fun bufferFor(size: Int): ByteBuffer {
+        return buffers.get()!!.getOrPut(size) {
+            ByteBuffer.allocate(byteCount(size))
+        }.apply {
+            clear()
+        }
+    }
+
+    fun write(
+        source: Bitmap,
+        file: File,
+        size: Int
+    ) {
+        val readable = if (
+            source.config == Bitmap.Config.HARDWARE
+        ) {
+            checkNotNull(
+                source.copy(Bitmap.Config.ARGB_8888, false)
+            )
         } else {
             source
         }
 
         try {
             val thumbnail = Bitmap.createBitmap(
-                SIZE,
-                SIZE,
+                size,
+                size,
                 Bitmap.Config.RGB_565
             )
 
             try {
-                val edge = minOf(readable.width, readable.height)
+                val edge = minOf(
+                    readable.width,
+                    readable.height
+                )
+
                 val left = (readable.width - edge) / 2
                 val top = (readable.height - edge) / 2
 
                 Canvas(thumbnail).drawBitmap(
                     readable,
-                    Rect(left, top, left + edge, top + edge),
-                    Rect(0, 0, SIZE, SIZE),
+                    Rect(
+                        left,
+                        top,
+                        left + edge,
+                        top + edge
+                    ),
+                    Rect(0, 0, size, size),
                     Paint(Paint.FILTER_BITMAP_FLAG)
                 )
 
-                check(thumbnail.byteCount == BYTE_COUNT)
+                check(
+                    thumbnail.byteCount == byteCount(size)
+                )
 
-                val buffer = buffers.get()!!
-                buffer.clear()
+                val buffer = bufferFor(size)
 
                 thumbnail.copyPixelsToBuffer(buffer)
 
                 file.outputStream().use {
                     it.write(buffer.array())
                 }
+
             } finally {
                 thumbnail.recycle()
             }
+
         } finally {
             if (readable !== source) {
                 readable.recycle()
@@ -65,11 +99,13 @@ internal object RawThumbnailCodec {
         }
     }
 
-    suspend fun read(file: File): Bitmap {
+    suspend fun read(
+        file: File,
+        size: Int
+    ): Bitmap {
         coroutineContext.ensureActive()
 
-        val buffer = buffers.get()!!
-        buffer.clear()
+        val buffer = bufferFor(size)
 
         DataInputStream(file.inputStream()).use {
             it.readFully(buffer.array())
@@ -82,15 +118,20 @@ internal object RawThumbnailCodec {
         coroutineContext.ensureActive()
 
         val bitmap = Bitmap.createBitmap(
-            SIZE,
-            SIZE,
+            size,
+            size,
             Bitmap.Config.RGB_565
         )
 
         try {
-            check(bitmap.byteCount == BYTE_COUNT)
+            check(
+                bitmap.byteCount == byteCount(size)
+            )
+
             bitmap.copyPixelsFromBuffer(buffer)
+
             return bitmap
+
         } catch (e: Throwable) {
             bitmap.recycle()
             throw e
