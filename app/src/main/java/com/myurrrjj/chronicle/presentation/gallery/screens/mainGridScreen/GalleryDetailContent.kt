@@ -29,7 +29,7 @@ fun SharedTransitionScope.GalleryDetailContent(
     contentBottomPadding: Dp = 0.dp,
     activeSharedMediaId: Long? = null,
     openedAlbumCoverId: Long? = null,
-    contentTopPadding: Dp,
+//    contentTopPadding: Dp,
     rangeStartMediaId: Long? = null
 
 ) {
@@ -41,7 +41,7 @@ fun SharedTransitionScope.GalleryDetailContent(
             currentViewMode = currentViewMode,
             onBackClick = { onEvent(GalleryEvent.CloseAlbum) },
             onMediaClick = { id -> onEvent(GalleryEvent.MediaClicked(id)) },
-            modifier = Modifier.padding(top = contentTopPadding),
+//            modifier = Modifier.padding(top = contentTopPadding),
             selectedMediaIds = selectedMediaIds,
             rangeStartMediaId = rangeStartMediaId,
             onToggleSelection = { mediaId ->
@@ -71,7 +71,7 @@ fun SharedTransitionScope.GalleryDetailContent(
                 onEvent(GalleryEvent.UpdatePersonName(id, name))
             },
             onMediaClick = { id -> onEvent(GalleryEvent.MediaClicked(id)) },
-            modifier = Modifier.padding(top = contentTopPadding),
+//            modifier = Modifier.padding(top = contentTopPadding),
             selectedMediaIds = selectedMediaIds,
             rangeStartMediaId = rangeStartMediaId,
             onToggleSelection = { mediaId ->

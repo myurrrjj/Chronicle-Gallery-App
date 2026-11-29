@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -167,13 +168,17 @@ private fun DetailContent(state: InfoSheetState.Success) {
         }
 
         StaggeredAnimatedSection(index = 1) {
+            var expanded by remember { mutableStateOf(false) }
             InfoSection(title = "Location on device", icon = Icons.Rounded.Folder) {
                 Text(
                     text = state.storagePath ?: fallbackPath(media),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = if (expanded) 3 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+
+                        .clickable(onClick = { expanded = !expanded })
                 )
             }
         }
@@ -216,7 +221,7 @@ private fun fallbackPath(media: MediaAsset): String =
         "Internal storage",
         media.folderName?.takeIf { it.isNotBlank() && it != "Unknown" },
         media.name
-    ).joinToString(" / ")
+    ).joinToString("/")
 
 @Composable
 private fun SheetHeader(media: MediaAsset, subtitle: String) {

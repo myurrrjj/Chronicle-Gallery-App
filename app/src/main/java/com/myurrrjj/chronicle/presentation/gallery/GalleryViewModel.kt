@@ -3,6 +3,8 @@ package com.myurrrjj.chronicle.presentation.gallery
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
+import com.myurrrjj.chronicle.core.util.YearThumbnailExperiment
+import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryUiConfig
 import com.myurrrjj.chronicle.core.indexing.FaceIndexingController
 import com.myurrrjj.chronicle.core.indexing.LocationIndexingController
 import com.myurrrjj.chronicle.core.indexing.SearchIndexingController
@@ -79,15 +81,23 @@ class GalleryViewModel @Inject constructor(
 
     }
 
-    override fun createInitialState(): GalleryState = GalleryState()
-
+    override fun createInitialState(): GalleryState = GalleryState(
+        configState = GalleryUiConfig(
+            currentViewMode = YearThumbnailExperiment.initialViewMode
+                ?: GalleryViewMode.DAY
+        )
+    )
     private fun observeSettings() {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 val wasFirstLoad = isFirstSettingsLoad
                 val previousMode = uiState.value.configState.currentViewMode
-                val targetMode = if (wasFirstLoad) settings.defaultGalleryViewMode else previousMode
-                isFirstSettingsLoad = false
+                val targetMode = if (wasFirstLoad) {
+                    YearThumbnailExperiment.initialViewMode
+                        ?: settings.defaultGalleryViewMode
+                } else {
+                    previousMode
+                }
 
                 setState {
 
@@ -777,8 +787,11 @@ class GalleryViewModel @Inject constructor(
         }
 
         try {
-            val media = mediaRepository.getAllMedia().first()
+            val media = YearThumbnailExperiment.limitMedia(
+                mediaRepository.getAllMedia().first()
+            )
 
+            YearThumbnailExperiment.preloadIfNeeded(media)
             val stateSnapshot = uiState.value
 
             val (immutableMedia, processedAlbums, newDisplayedList, initialGrouped) = withContext(

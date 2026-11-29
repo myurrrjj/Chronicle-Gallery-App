@@ -2,10 +2,10 @@ package com.myurrrjj.chronicle.di
 
 import android.content.Context
 import coil.ImageLoader
-import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.myurrrjj.chronicle.core.util.NativeThumbnailFetcher
+import com.myurrrjj.chronicle.core.util.RawYearThumbnailFetcher
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -21,13 +21,15 @@ object CoilModule {
     @Singleton
     fun provideImageLoader(@ApplicationContext context: Context): ImageLoader {
         return ImageLoader.Builder(context).components {
-                add(NativeThumbnailFetcher.Factory(context))
+            add(NativeThumbnailFetcher.Factory(context))
+            add(RawYearThumbnailFetcher.Factory())
+
 //                add(VideoFrameDecoder.Factory())
-            }.memoryCache {
-                MemoryCache.Builder(context).maxSizePercent(.25).build()
-            }.diskCache {
-                DiskCache.Builder().directory(context.cacheDir.resolve("gallery_image_cache"))
-                    .maxSizeBytes(256L * 1024 * 1024).build()
-            }.respectCacheHeaders(false).build()
+        }.memoryCache {
+            MemoryCache.Builder(context).maxSizePercent(.25).build()
+        }.diskCache {
+            DiskCache.Builder().directory(context.cacheDir.resolve("gallery_image_cache"))
+                .maxSizeBytes(256L * 1024 * 1024).build()
+        }.respectCacheHeaders(false).build()
     }
 }

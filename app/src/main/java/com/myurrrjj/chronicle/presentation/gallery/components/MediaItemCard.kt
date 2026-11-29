@@ -51,6 +51,7 @@ import coil.imageLoader
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import com.myurrrjj.chronicle.core.util.ThumbnailSizes
+import com.myurrrjj.chronicle.core.util.YearThumbnailExperiment
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 
 private val CardCornerShape = RoundedCornerShape(12.dp)
@@ -95,18 +96,19 @@ fun MediaItemCard(
             ImageRequest.Builder(context).data(media.uriString).memoryCacheKey(fullKey)
                 .placeholderMemoryCacheKey(thumbKey).build()
         } else {
-            ImageRequest.Builder(context).data(media.uriString).size(decodePx).bitmapConfig(
-                if (isMicroCell) Bitmap.Config.RGB_565
-                else Bitmap.Config.ARGB_8888
-            ).memoryCacheKey(thumbKey).setParameter("is_thumbnail", true)
-                .setParameter(
-                    "scroll_check",
-                    if (!isSharedTarget && !isAlbumCoverTarget)
-                        isGridScrolling
-                    else null,
-                    memoryCacheKey = null
-                )
-                .build()
+            val source = if (isMicroCell) {
+                YearThumbnailExperiment.sourceFor(media) ?: media.uriString
+            } else {
+                media.uriString
+            }
+
+            ImageRequest.Builder(context).data(source).size(decodePx).bitmapConfig(
+                    if (isMicroCell) Bitmap.Config.RGB_565
+                    else Bitmap.Config.ARGB_8888
+                ).memoryCacheKey(thumbKey).setParameter("is_thumbnail", true).setParameter(
+                    "scroll_check", if (!isSharedTarget && !isAlbumCoverTarget) isGridScrolling
+                    else null, memoryCacheKey = null
+                ).build()
         }
     }
 

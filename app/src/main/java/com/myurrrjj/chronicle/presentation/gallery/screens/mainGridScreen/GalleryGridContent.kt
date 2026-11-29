@@ -60,7 +60,7 @@ fun SharedTransitionScope.GalleryGridContent(
     animatedVisibilityScope: AnimatedContentScope,
     contentBottomPadding: Dp = 0.dp,
     contentStartPadding: Dp = 0.dp,
-    contentTopPadding: Dp
+//    contentTopPadding: Dp
 ) {
     val contentState = (state).contentState
     val configState = (state).configState
@@ -119,8 +119,8 @@ fun SharedTransitionScope.GalleryGridContent(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    .padding(top = contentTopPadding),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+//                                    .padding(top = contentTopPadding),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(
@@ -183,8 +183,9 @@ fun SharedTransitionScope.GalleryGridContent(
                                 onResume = { onEvent(GalleryEvent.ResumeFaceIndexing) },
                                 onForceStop = { onEvent(GalleryEvent.ForceStopFaceIndexing) },
                                 onReset = { onEvent(GalleryEvent.ResetFaceIndexing) },
-                                modifier = Modifier.padding(start = contentStartPadding +2.dp).padding(horizontal = 16.dp,vertical =16.dp)
-                            )
+                                modifier = Modifier
+                                    .padding(start = contentStartPadding + 2.dp)
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)                            )
                         }
 
                         if (isOthersEmpty) {
@@ -223,7 +224,7 @@ fun SharedTransitionScope.GalleryGridContent(
                                         state = gridState,
                                         columns = GridCells.Adaptive(minSize = 150.dp),
                                         contentPadding = PaddingValues(
-                                            top = contentTopPadding,
+                                            top = 8.dp,
                                             start = 2.dp + contentStartPadding,
                                             end = 2.dp,
                                             bottom = contentBottomPadding
@@ -311,8 +312,8 @@ fun SharedTransitionScope.GalleryGridContent(
                                         contentBottomPadding = contentBottomPadding,
                                         contentStartPadding = contentStartPadding,
                                         activeSharedMediaId = interactionState.activeSharedMediaId,
-                                        openedAlbumCoverId = interactionState.openedAlbum?.coverMedia?.id,
-                                                contentTopPadding = if (tab == GalleryTab.OTHERS) 8.dp else contentTopPadding                                    )
+                                        openedAlbumCoverId = interactionState.openedAlbum?.coverMedia?.id)
+//                                                contentTopPadding = if (tab == GalleryTab.OTHERS) 8.dp else contentTopPadding                                    )
                                 }
                             }
                         }

@@ -17,9 +17,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -119,18 +121,18 @@ fun GalleryScreen(
     val bottomBarHeight = with(density) { bottomBarSize.height.toDp() }
     val bottomBarWidth = with(density) { bottomBarSize.width.toDp() }
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val topBarHeightDp =
-        TopAppBarDefaults.windowInsets
-            .asPaddingValues()
-            .calculateTopPadding() +
-                TopAppBarDefaults.TopAppBarExpandedHeight
-
-    val selectionControlsHeightDp = with(density) {
-        selectionControlsHeightPx.toDp()
-    }
-
-    val contentTopPadding =
-        topBarHeightDp + selectionControlsHeightDp + 8.dp
+//    val topBarHeightDp =
+//        TopAppBarDefaults.windowInsets
+//            .asPaddingValues()
+//            .calculateTopPadding() +
+//                TopAppBarDefaults.TopAppBarExpandedHeight
+//
+//    val selectionControlsHeightDp = with(density) {
+//        selectionControlsHeightPx.toDp()
+//    }
+//
+//    val contentTopPadding =
+//        topBarHeightDp + selectionControlsHeightDp + 8.dp
 
     val contentBottomPadding = if (layout.useNavigationRail) {
         navigationBarInset + 16.dp
@@ -231,69 +233,7 @@ fun GalleryScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .nestedScroll(scrollBehaviour.nestedScrollConnection)
         ) {
-            AnimatedContent(
-                targetState = ScreenTarget(
-                    interactionState.openedAlbum, interactionState.openedPersonCluster
-                ),
-                contentKey = { target ->
-                    val person = target.person
-                    val album = target.album
-                    when {
-                        person != null -> "person_${person.id}"
-                        album != null -> "album_${album.name ?: "Unknown"}"
-                        else -> "gallery"
-                    }
-                },
-                transitionSpec = {
-                    val isOpeningDetail = targetState.album != null || targetState.person != null
-
-                    if (isOpeningDetail) {
-                        (slideInHorizontally { width -> width } + fadeIn()) togetherWith (slideOutHorizontally { width -> -width } + fadeOut())
-                    } else {
-                        (slideInHorizontally { width -> -width } + fadeIn()) togetherWith (slideOutHorizontally { width -> width } + fadeOut())
-                    }
-                }, label = "GalleryToDetail"
-            ) { target ->
-                val galleryToDetailScope = this@AnimatedContent
-
-                if (target.album != null || target.person != null) {
-                    with(sharedTransitionScope) {
-                        GalleryDetailContent(
-                            target = target,
-                            selectionMode = interactionState.selectionMode,
-                            groupedMedia = contentState.groupedMedia,
-                            currentViewMode = configState.currentViewMode,
-                            selectedMediaIds = interactionState.selectedMediaIds,
-                            rangeStartMediaId = interactionState.rangeStartMediaId,
-                            activeSharedMediaId = interactionState.activeSharedMediaId,
-                            onEvent = onEvent,
-                            galleryToDetailScope = galleryToDetailScope,
-                            tabAnimatedVisibilityScope = animatedVisibilityScope,
-                            contentTopPadding = contentTopPadding,
-                            contentBottomPadding = contentBottomPadding
-                        )
-                    }
-                } else {
-                    with(sharedTransitionScope) {
-                        GalleryGridContent(
-                            state = state,
-                            gridState = gridState,
-                            onRequestPermission = onRequestPermission,
-                            onEvent = onEvent,
-                            galleryToDetailScope = galleryToDetailScope,
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            contentTopPadding = contentTopPadding,
-                            contentBottomPadding = contentBottomPadding,
-                            contentStartPadding = contentStartPadding
-                        )
-                    }
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(1f)
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 GalleryTopAppBar(
                     selectionMode = interactionState.selectionMode,
                     selectedMediaCount =
@@ -310,6 +250,72 @@ fun GalleryScreen(
                     },
                     onEvent = onEvent
                 )
+
+
+
+                AnimatedContent(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+
+                    targetState = ScreenTarget(
+                        interactionState.openedAlbum, interactionState.openedPersonCluster
+                    ),
+                    contentKey = { target ->
+                        val person = target.person
+                        val album = target.album
+                        when {
+                            person != null -> "person_${person.id}"
+                            album != null -> "album_${album.name ?: "Unknown"}"
+                            else -> "gallery"
+                        }
+                    },
+                    transitionSpec = {
+                        val isOpeningDetail =
+                            targetState.album != null || targetState.person != null
+
+                        if (isOpeningDetail) {
+                            (slideInHorizontally { width -> width } + fadeIn()) togetherWith (slideOutHorizontally { width -> -width } + fadeOut())
+                        } else {
+                            (slideInHorizontally { width -> -width } + fadeIn()) togetherWith (slideOutHorizontally { width -> width } + fadeOut())
+                        }
+                    }, label = "GalleryToDetail"
+                ) { target ->
+                    val galleryToDetailScope = this@AnimatedContent
+
+                    if (target.album != null || target.person != null) {
+                        with(sharedTransitionScope) {
+                            GalleryDetailContent(
+                                target = target,
+                                selectionMode = interactionState.selectionMode,
+                                groupedMedia = contentState.groupedMedia,
+                                currentViewMode = configState.currentViewMode,
+                                selectedMediaIds = interactionState.selectedMediaIds,
+                                rangeStartMediaId = interactionState.rangeStartMediaId,
+                                activeSharedMediaId = interactionState.activeSharedMediaId,
+                                onEvent = onEvent,
+                                galleryToDetailScope = galleryToDetailScope,
+                                tabAnimatedVisibilityScope = animatedVisibilityScope,
+//                                contentTopPadding = contentTopPadding,
+                                contentBottomPadding = contentBottomPadding
+                            )
+                        }
+                    } else {
+                        with(sharedTransitionScope) {
+                            GalleryGridContent(
+                                state = state,
+                                gridState = gridState,
+                                onRequestPermission = onRequestPermission,
+                                onEvent = onEvent,
+                                galleryToDetailScope = galleryToDetailScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
+//                                contentTopPadding = contentTopPadding,
+                                contentBottomPadding = contentBottomPadding,
+                                contentStartPadding = contentStartPadding
+                            )
+                        }
+                    }
+                }
             }
 
 

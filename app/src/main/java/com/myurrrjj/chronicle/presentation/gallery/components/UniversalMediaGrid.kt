@@ -26,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -118,8 +120,13 @@ fun UniversalMediaGrid(
         verticalArrangement = Arrangement.spacedBy(spacing),
         modifier = modifier
             .fillMaxSize()
+            .semantics {
+                testTagsAsResourceId = true
+            }
+            .testTag("gallery_grid_${currentViewMode.name}")
             .galleryZoomGesture(
-                currentMode = currentViewMode, onViewModeChanged = onViewModeChanged
+                currentMode = currentViewMode,
+                onViewModeChanged = onViewModeChanged
             )
     ) {
         groupedMedia.forEach { (groupKey, mediaItems) ->
