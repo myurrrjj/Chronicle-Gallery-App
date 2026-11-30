@@ -32,7 +32,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
@@ -217,7 +217,7 @@ private fun ActiveSearchContent(
             placeholder = { Text("Search photos, videos, dates...") },
             leadingIcon = {
                 IconButton(onClick = onNavigateBack) {
-                    Icon(imageVector = Icons.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
             },
             trailingIcon = {

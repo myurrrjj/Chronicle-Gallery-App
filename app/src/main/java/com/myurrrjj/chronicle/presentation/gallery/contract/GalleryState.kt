@@ -7,6 +7,8 @@ import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.MediaDetailsBundle
 import com.myurrrjj.chronicle.domain.model.PersonCluster
+import com.myurrrjj.chronicle.domain.usecase.MediaGroups
+import com.myurrrjj.chronicle.domain.usecase.MediaGroupsByMode
 import com.myurrrjj.chronicle.presentation.gallery.InfoSheetState
 import com.myurrrjj.chronicle.presentation.gallery.model.Album
 import com.myurrrjj.chronicle.presentation.gallery.model.GalleryTab
@@ -34,8 +36,26 @@ data class MediaContentState(
     val favoriteMediaIds: ImmutableSet<Long> = persistentSetOf(),
     val groupedMedia: ImmutableMap<String, ImmutableList<MediaAsset>> = persistentMapOf(),
     val albums: ImmutableList<Album> = persistentListOf(),
-    val peopleClusters: ImmutableList<PersonCluster> = persistentListOf()
-)
+    val peopleClusters: ImmutableList<PersonCluster> = persistentListOf(),
+    val groupedMediaByMode: MediaGroupsByMode = persistentMapOf()
+) {
+
+    fun groupsFor(mode: GalleryViewMode): MediaGroups {
+        return groupedMediaByMode[mode] ?: persistentMapOf()
+    }
+
+    fun withTimeline(
+        mediaList: ImmutableList<MediaAsset>,
+        groupings: MediaGroupsByMode,
+        viewMode: GalleryViewMode
+    ): MediaContentState {
+        return copy(
+            displayedMediaList = mediaList,
+            groupedMediaByMode = groupings,
+            groupedMedia = groupings[viewMode] ?: persistentMapOf()
+        )
+    }
+}
 
 data class InteractionState(
     val selectedTab: GalleryTab = GalleryTab.ALL,
@@ -50,10 +70,10 @@ data class InteractionState(
     val detailScopeIds: ImmutableList<Long>? = null
 ) {
     fun withoutSelection() = copy(
-    selectionMode = false,
-    isRangeSelectionEnabled = false,
-    rangeStartMediaId = null,
-    selectedMediaIds = persistentSetOf()
+        selectionMode = false,
+        isRangeSelectionEnabled = false,
+        rangeStartMediaId = null,
+        selectedMediaIds = persistentSetOf()
     )
 }
 

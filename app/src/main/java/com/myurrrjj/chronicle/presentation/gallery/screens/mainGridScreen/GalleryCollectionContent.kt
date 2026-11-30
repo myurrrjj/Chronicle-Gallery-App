@@ -2,9 +2,7 @@ package com.myurrrjj.chronicle.presentation.gallery.screens.mainGridScreen
 
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
@@ -17,8 +15,8 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
 
 @Composable
-fun SharedTransitionScope.GalleryDetailContent(
-    target: ScreenTarget,
+fun SharedTransitionScope.GalleryCollectionContent(
+    target: GalleryCollectionTarget,
     selectionMode: Boolean,
     groupedMedia: ImmutableMap<String, ImmutableList<MediaAsset>>,
     currentViewMode: GalleryViewMode,

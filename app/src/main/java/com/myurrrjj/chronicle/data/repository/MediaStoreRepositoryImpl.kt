@@ -8,6 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.util.Base64
 import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
 import com.myurrrjj.chronicle.core.util.FaceCropLocator
@@ -39,7 +40,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import javax.inject.Inject
-import android.util.Base64
+
 class MediaStoreRepositoryImpl @Inject constructor(
     private val contentResolver: ContentResolver,
     private val favouriteDao: FavouriteDao,
@@ -117,6 +118,8 @@ class MediaStoreRepositoryImpl @Inject constructor(
             MediaStore.Files.FileColumns._ID,
             MediaStore.Files.FileColumns.DISPLAY_NAME,
             MediaStore.Files.FileColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.Files.FileColumns.MIME_TYPE,
             MediaStore.Files.FileColumns.SIZE,
             MediaStore.MediaColumns.WIDTH,
@@ -138,10 +141,10 @@ class MediaStoreRepositoryImpl @Inject constructor(
             MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
         )
 
-        val sortOrder = "${MediaStore.Files.FileColumns.DATE_ADDED} DESC"
+//        val sortOrder = "${MediaStore.Files.FileColumns.DATE_ADDED} DESC"
 
         val cursor = contentResolver.query(
-            collection, projection, selection, selectionArgs, sortOrder
+            collection, projection, selection, selectionArgs, null
         ) ?: throw IllegalStateException("MediaStore query returned no cursor")
 
         cursor.use { cursor ->
@@ -149,6 +152,12 @@ class MediaStoreRepositoryImpl @Inject constructor(
             val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
             val dateAddedColumn =
                 cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_ADDED)
+            val dateTakenColumn = cursor.getColumnIndex(
+                MediaStore.MediaColumns.DATE_TAKEN
+            )
+            val dateModifiedColumn = cursor.getColumnIndex(
+                MediaStore.MediaColumns.DATE_MODIFIED
+            )
             val mimeTypeColumn =
                 cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MIME_TYPE)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
@@ -168,6 +177,30 @@ class MediaStoreRepositoryImpl @Inject constructor(
                 val id = cursor.getLong(idColumn)
                 val name = cursor.getString(nameColumn) ?: ""
                 val dateAdded = cursor.getLong(dateAddedColumn)
+                val dateTaken = if (
+                    dateTakenColumn >= 0 &&
+                    !cursor.isNull(dateTakenColumn)
+                ) {
+                    cursor.getLong(dateTakenColumn) / 1000L
+                } else {
+                    0L
+                }
+
+                val dateModified = if (
+                    dateModifiedColumn >= 0 &&
+                    !cursor.isNull(dateModifiedColumn)
+                ) {
+                    cursor.getLong(dateModifiedColumn)
+                } else {
+                    0L
+                }
+
+                val mediaDate = when {
+                    dateTaken > 0L -> dateTaken
+                    dateModified > 0L -> dateModified
+                    else -> dateAdded
+                }
+
                 val mimeType = cursor.getString(mimeTypeColumn) ?: ""
                 val size = cursor.getLong(sizeColumn)
 
@@ -219,7 +252,7 @@ class MediaStoreRepositoryImpl @Inject constructor(
                         id = id,
                         uriString = contentUri.toString(),
                         name = name,
-                        dateAdded = dateAdded,
+                        dateAdded = mediaDate,
                         mimeType = mimeType,
                         size = size,
                         width = width,
@@ -241,7 +274,7 @@ class MediaStoreRepositoryImpl @Inject constructor(
                 favouriteDao.removeFavourite(fav.id)
             }
         }
-        emit(mediaList)
+        emit(mediaList.sortedByDescending { it.dateAdded })
     }.flowOn(Dispatchers.IO)
 
     override fun observeMediaChanges(): Flow<Unit> = callbackFlow {

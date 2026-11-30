@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -310,40 +310,10 @@ fun MediaItemCard(
             )
 
             if (media.isVideo) {
-                if (!isMicroCell) {
-                    val formattedDuration = remember(media.duration) {
-                        media.duration?.let { formatDuration(it) }
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.PlayCircle,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier
-                            .size(36.dp)
-                            .align(Alignment.Center)
-                    )
-                    if (formattedDuration != null) {
-                        Text(
-                            text = formattedDuration,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(8.dp)
-                        )
-                    }
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayCircle,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier
-                            .size(12.dp)
-                            .align(Alignment.BottomStart)
-                            .padding(2.dp)
-                    )
-                }
+                MediaVideoOverlay(
+                    duration = media.duration,
+                    isMicroCell = isMicroCell
+                )
             }
 
             if (selectionMode) {
@@ -355,20 +325,23 @@ fun MediaItemCard(
                     else -> Color.Black.copy(alpha = 0.10f)
                 }
 
-                val overlayColor = if (isMicroCell) {
-                    targetOverlayColor
+                val overlayModifier = if (isMicroCell) {
+                    Modifier.background(targetOverlayColor)
                 } else {
-                    animateColorAsState(
+                    val animatedColor = animateColorAsState(
                         targetValue = targetOverlayColor,
                         animationSpec = tween(150),
                         label = "SelectionOverlay"
-                    ).value
-                }
+                    )
 
+                    Modifier.drawBehind {
+                        drawRect(animatedColor.value)
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(overlayColor)
+                        .then(overlayModifier)
                         .then(
                             if (isRangeStart) {
                                 Modifier.border(
@@ -446,15 +419,4 @@ fun MediaItemCard(
     }
 }
 
-private fun formatDuration(durationMs: Long): String {
-    val totalSeconds = durationMs / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return buildString(5) {
-        if (minutes < 10) append('0')
-        append(minutes)
-        append(':')
-        if (seconds < 10) append('0')
-        append(seconds)
-    }
-}
+

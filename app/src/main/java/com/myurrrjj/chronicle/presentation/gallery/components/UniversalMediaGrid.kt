@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
@@ -21,14 +22,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -39,6 +44,7 @@ import com.myurrrjj.chronicle.domain.model.MediaAsset
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.coroutines.delay
 
 @Composable
 fun UniversalMediaGrid(
@@ -60,14 +66,13 @@ fun UniversalMediaGrid(
     contentStartPadding: Dp = 0.dp,
     activeSharedMediaId: Long? = null,
     openedAlbumCoverId: Long? = null,
-            rangeStartMediaId: Long? = null
+    rangeStartMediaId: Long? = null
 ) {
     val spacing = 2.dp
     val sidePadding = 2.dp
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
     val availableWidthDp = screenWidthDp - (sidePadding * 2) - contentStartPadding
-
 
     val decodePx = remember(density, availableWidthDp, currentViewMode) {
         ThumbnailSizes.decodePxForGrid(
@@ -81,30 +86,50 @@ fun UniversalMediaGrid(
         )
     }
 
-
     val isDense = currentViewMode.isDense
     val isMicroCell = currentViewMode.isMicroCell
+    var placementAnimationsEnabled by remember(currentViewMode) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(currentViewMode) {
+        delay(600L)
+        placementAnimationsEnabled = true
+    }
+
+
     val isGridScrolling = remember(gridState) {
         { gridState.isScrollInProgress }
     }
 
-    val transitionActive = !isDense && sharedTransitionScope.isTransitionActive
-    val selectionNumbers = remember(groupedMedia,selectedMediaIds,selectionMode){
-        if (!selectionMode || selectedMediaIds.isEmpty()){
+    val selectionNumbers = remember(groupedMedia, selectedMediaIds, selectionMode) {
+        if (!selectionMode || selectedMediaIds.isEmpty()) {
             emptyMap()
-        }
-        else{
-            buildMap<Long,Int> {
+        } else {
+            buildMap<Long, Int> {
                 var num = 1
-                for (group in groupedMedia.values){
-                    for (media in group){
-                        if (media.id in selectedMediaIds){
-                            put(media.id,num++)
+                for (group in groupedMedia.values) {
+                    for (media in group) {
+                        if (media.id in selectedMediaIds) {
+                            put(media.id, num++)
                         }
                     }
                 }
             }
         }
+    }
+
+
+    val groupingReady = remember(groupedMedia, currentViewMode) {
+        val expectedKeyLength = when (currentViewMode) {
+            GalleryViewMode.DAY -> 10
+            GalleryViewMode.MONTH -> 7
+            GalleryViewMode.YEAR -> 4
+        }
+
+        groupedMedia.isNotEmpty() &&
+                groupedMedia.keys.all {
+                    it.length == expectedKeyLength
+                }
     }
 
     LazyVerticalGrid(
@@ -122,8 +147,13 @@ fun UniversalMediaGrid(
             .fillMaxSize()
             .semantics {
                 testTagsAsResourceId = true
+
+                testTag = if (groupingReady && !gridState.isScrollInProgress) {
+                    "gallery_grid_${currentViewMode.name}"
+                } else {
+                    "gallery_grid_${currentViewMode.name}_busy"
+                }
             }
-            .testTag("gallery_grid_${currentViewMode.name}")
             .galleryZoomGesture(
                 currentMode = currentViewMode,
                 onViewModeChanged = onViewModeChanged
@@ -149,11 +179,10 @@ fun UniversalMediaGrid(
                         title = headerText,
                         mediaCount = mediaItems.size,
                         viewMode = currentViewMode,
-                        modifier = if (isMicroCell) {
-                            Modifier
-                        } else {
-                            Modifier.animateItem()
-                        }
+                        modifier = timelineItemAnimation(
+                            isMicroCell = isMicroCell,
+                            placementAnimationsEnabled = placementAnimationsEnabled
+                        )
                     )
                 }
                 items(
@@ -163,15 +192,18 @@ fun UniversalMediaGrid(
                     val mediaItem = mediaItems[index]
                     val isSelected = selectedMediaIds.contains(mediaItem.id)
                     val itemId = mediaItem.id
-                    val isSharedTarget  = itemId == activeSharedMediaId
+                    val isSharedTarget = itemId == activeSharedMediaId
                     val isAlbumCoverTarget = itemId == openedAlbumCoverId
-
+                    val transitionActive =
+                        !isDense &&
+                                (isSharedTarget || isAlbumCoverTarget) &&
+                                sharedTransitionScope.isTransitionActive
                     MediaItemCard(
                         isGridScrolling = if (isMicroCell) isGridScrolling else null,
                         isDense = isDense,
                         isMicroCell = isMicroCell,
                         decodePx = decodePx,
-                        transitionActive = transitionActive && (isSharedTarget || isAlbumCoverTarget),
+                        transitionActive = transitionActive,
                         media = mediaItem,
                         isSelected = isSelected,
                         selectionNumber = selectionNumbers[mediaItem.id],
@@ -181,7 +213,10 @@ fun UniversalMediaGrid(
                         sharedTransitionScope = sharedTransitionScope,
                         tabAnimatedVisibilityScope = tabAnimatedVisibilityScope,
                         albumAnimatedVisibilityScope = albumAnimatedVisibilityScope,
-                        modifier = if (isMicroCell) Modifier else Modifier.animateItem(),
+                        modifier = timelineItemAnimation(
+                            isMicroCell = isMicroCell,
+                            placementAnimationsEnabled = placementAnimationsEnabled
+                        ),
                         isAlbumCoverTarget = isAlbumCoverTarget,
                         isSharedTarget = isSharedTarget,
                         onMediaClick = onMediaClick,
@@ -190,6 +225,20 @@ fun UniversalMediaGrid(
                 }
             }
         }
+    }
+}
+
+private fun LazyGridItemScope.timelineItemAnimation(
+    isMicroCell: Boolean,
+    placementAnimationsEnabled: Boolean
+): Modifier {
+    return when {
+        isMicroCell -> Modifier
+        !placementAnimationsEnabled -> Modifier.animateItem(
+            placementSpec = null
+        )
+
+        else -> Modifier.animateItem()
     }
 }
 

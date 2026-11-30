@@ -89,11 +89,10 @@ class GalleryViewModel @Inject constructor(
     private var hasLoadedMedia = false
 
 
-    private val _isOptimizingThumbnails =
-        MutableStateFlow(false)
+    private val _isOptimizingThumbnails = MutableStateFlow(false)
 
-    val isOptimizingThumbnails =
-        _isOptimizingThumbnails.asStateFlow()
+    val isOptimizingThumbnails = _isOptimizingThumbnails.asStateFlow()
+
     init {
         observeFavorites()
         observePeopleClusters()
@@ -104,34 +103,32 @@ class GalleryViewModel @Inject constructor(
 
     override fun createInitialState(): GalleryState = GalleryState(
         configState = GalleryUiConfig(
-            currentViewMode = ThumbnailConfig.initialViewMode
-                ?: GalleryViewMode.DAY
+            currentViewMode = ThumbnailConfig.initialViewMode ?: GalleryViewMode.DAY
         )
     )
+
     private fun observeSettings() {
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 val wasFirstLoad = isFirstSettingsLoad
-                val previousMode = uiState.value.configState.currentViewMode
-                val targetMode = if (wasFirstLoad) {
-                    ThumbnailConfig.initialViewMode
-                        ?: settings.defaultGalleryViewMode
-                } else {
-                    previousMode
-                }
+                isFirstSettingsLoad = false
 
                 setState {
+                    val targetMode = if (wasFirstLoad) {
+                        ThumbnailConfig.initialViewMode ?: settings.defaultGalleryViewMode
+                    } else {
+                        configState.currentViewMode
+                    }
 
                     copy(
                         configState = configState.copy(
                             currentViewMode = targetMode,
                             videoSeekSeconds = settings.videoSeekSeconds,
                             autoPlayVideo = settings.autoPlayVideo
+                        ), contentState = contentState.copy(
+                            groupedMedia = contentState.groupsFor(targetMode)
                         ), faceIndexingOptions = settings.faceIndexingOptions
                     )
-                }
-                if (wasFirstLoad && targetMode != previousMode) {
-                    regroupMedia(uiState.value.contentState.displayedMediaList, targetMode)
                 }
             }
         }
@@ -148,7 +145,7 @@ class GalleryViewModel @Inject constructor(
             )
         }
 
-        regroupWithFilter(viewMode = currentState.configState.currentViewMode) {
+        regroupWithFilter {
             getFilteredMediaUseCase(
                 masterList = currentState.contentState.masterMediaList,
                 favouriteList = currentState.contentState.favouriteMediaList,
@@ -191,7 +188,7 @@ class GalleryViewModel @Inject constructor(
                             .copy(openedAlbum = album)
                     )
                 }
-                regroupWithFilter(viewMode = uiState.value.configState.currentViewMode) {
+                regroupWithFilter {
                     uiState.value.contentState.masterMediaList.filter {
                         (it.folderName ?: "Unknown") == album.name
                     }.toPersistentList()
@@ -205,7 +202,7 @@ class GalleryViewModel @Inject constructor(
                             .copy(openedAlbum = null)
                     )
                 }
-                regroupWithFilter(viewMode = uiState.value.configState.currentViewMode) {
+                regroupWithFilter {
                     resolveTabMediaList(uiState.value)
                 }
             }
@@ -233,8 +230,7 @@ class GalleryViewModel @Inject constructor(
 
                     copy(
                         interactionState = interactionState.copy(
-                            isRangeSelectionEnabled =
-                                !interactionState.isRangeSelectionEnabled,
+                            isRangeSelectionEnabled = !interactionState.isRangeSelectionEnabled,
                             rangeStartMediaId = null
                         )
                     )
@@ -287,13 +283,16 @@ class GalleryViewModel @Inject constructor(
             }
 
             is GalleryEvent.ChangeViewMode -> {
-                if (uiState.value.configState.currentViewMode == event.viewMode) return
-
-
                 setState {
-                    copy(configState = configState.copy(currentViewMode = event.viewMode))
+                    if (configState.currentViewMode == event.viewMode) {
+                        return@setState this
+                    }
+                    copy(
+                        configState = configState.copy(currentViewMode = event.viewMode),
+                        contentState = contentState.copy(groupedMedia = contentState.groupsFor(event.viewMode))
+                    )
                 }
-                regroupMedia(uiState.value.contentState.displayedMediaList, event.viewMode)
+//                regroupMedia(uiState.value.contentState.displayedMediaList, event.viewMode)
             }
 
             GalleryEvent.OpenFaceIndexingSheet -> {
@@ -345,7 +344,7 @@ class GalleryViewModel @Inject constructor(
             }
 
             GalleryEvent.ClearSearchMediaList -> {
-                regroupWithFilter(viewMode = uiState.value.configState.currentViewMode) {
+                regroupWithFilter {
                     resolveTabMediaList(uiState.value)
                 }
             }
@@ -382,16 +381,12 @@ class GalleryViewModel @Inject constructor(
             else -> state.contentState.masterMediaList
         }
     }
+
     private suspend fun prepareThumbnailStartup(
         media: List<MediaAsset>
     ): Boolean {
 
-        if (
-            !ThumbnailConfig.enabled ||
-            ThumbnailConfig.isBenchmarkComparison ||
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
-            media.isEmpty()
-        ) {
+        if (!ThumbnailConfig.enabled || ThumbnailConfig.isBenchmarkComparison || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || media.isEmpty()) {
             return false
         }
 
@@ -402,10 +397,8 @@ class GalleryViewModel @Inject constructor(
 
             val needsPreparation = withContext(Dispatchers.IO) {
 
-                media.asSequence()
-                    .mapNotNull { it.thumbnailCacheKey }
-                    .take(ThumbnailConfig.STARTUP_ITEMS)
-                    .any { key ->
+                media.asSequence().mapNotNull { it.thumbnailCacheKey }
+                    .take(ThumbnailConfig.STARTUP_ITEMS).any { key ->
                         sizes.any { size ->
                             !thumbnailStore.isCached(key, size)
                         }
@@ -421,34 +414,26 @@ class GalleryViewModel @Inject constructor(
             withTimeoutOrNull(
                 ThumbnailConfig.STARTUP_TIMEOUT_MS
             ) {
-                indexingRequested =
-                    requestThumbnailIndexing()
+                indexingRequested = requestThumbnailIndexing()
 
                 if (indexingRequested) {
 
-                    workManager
-                        .getWorkInfosForUniqueWorkFlow(
-                            ThumbnailIndexingWorker.WORK_NAME
-                        )
-                        .first { workInfos ->
+                    workManager.getWorkInfosForUniqueWorkFlow(
+                        ThumbnailIndexingWorker.WORK_NAME
+                    ).first { workInfos ->
 
-                            val startupReady = workInfos.any {
-                                it.state == WorkInfo.State.RUNNING &&
-                                        it.progress.getBoolean(
-                                            ThumbnailIndexingWorker
-                                                .KEY_STARTUP_READY,
-                                            false
-                                        )
-                            }
-
-                            val hasPendingWork = workInfos.any {
-                                it.state == WorkInfo.State.RUNNING ||
-                                        it.state == WorkInfo.State.ENQUEUED ||
-                                        it.state == WorkInfo.State.BLOCKED
-                            }
-
-                            startupReady || !hasPendingWork
+                        val startupReady = workInfos.any {
+                            it.state == WorkInfo.State.RUNNING && it.progress.getBoolean(
+                                ThumbnailIndexingWorker.KEY_STARTUP_READY, false
+                            )
                         }
+
+                        val hasPendingWork = workInfos.any {
+                            it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+                        }
+
+                        startupReady || !hasPendingWork
+                    }
                 }
             }
 
@@ -457,9 +442,7 @@ class GalleryViewModel @Inject constructor(
 
         } catch (e: Exception) {
             Log.w(
-                "GalleryViewModel",
-                "Thumbnail startup preparation failed",
-                e
+                "GalleryViewModel", "Thumbnail startup preparation failed", e
             )
 
         } finally {
@@ -468,53 +451,32 @@ class GalleryViewModel @Inject constructor(
 
         return indexingRequested
     }
+
     private suspend fun requestThumbnailIndexing(): Boolean {
 
-        if (
-            !ThumbnailConfig.enabled ||
-            ThumbnailConfig.isBenchmarkComparison ||
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
-            !uiState.value.configState.hasPermission
-        ) {
-            return false
-        }
+        return !(!ThumbnailConfig.enabled || ThumbnailConfig.isBenchmarkComparison || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !uiState.value.configState.hasPermission) && try {
 
-        return try {
-
-            val pendingQuery = WorkQuery.Builder
-                .fromUniqueWorkNames(
-                    listOf(ThumbnailIndexingWorker.WORK_NAME)
+            val pendingQuery = WorkQuery.Builder.fromUniqueWorkNames(
+                listOf(ThumbnailIndexingWorker.WORK_NAME)
+            ).addStates(
+                listOf(
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED
                 )
-                .addStates(
-                    listOf(
-                        WorkInfo.State.ENQUEUED,
-                        WorkInfo.State.BLOCKED
-                    )
-                )
-                .build()
+            ).build()
 
-            val pendingWork = workManager
-                .getWorkInfos(pendingQuery)
-                .await()
+            val pendingWork = workManager.getWorkInfos(pendingQuery).await()
 
             if (pendingWork.isNotEmpty()) {
                 return true
             }
 
-            val request =
-                OneTimeWorkRequestBuilder<ThumbnailIndexingWorker>()
-                    .setConstraints(
-                        Constraints.Builder()
-                            .setRequiresStorageNotLow(true)
-                            .setRequiresBatteryNotLow(true)
-                            .build()
-                    )
+            val request = OneTimeWorkRequestBuilder<ThumbnailIndexingWorker>().setConstraints(
+                Constraints.Builder().setRequiresStorageNotLow(true).setRequiresBatteryNotLow(true)
                     .build()
+            ).build()
 
             workManager.enqueueUniqueWork(
-                ThumbnailIndexingWorker.WORK_NAME,
-                ExistingWorkPolicy.APPEND_OR_REPLACE,
-                request
+                ThumbnailIndexingWorker.WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request
             ).result.await()
 
             true
@@ -524,9 +486,7 @@ class GalleryViewModel @Inject constructor(
 
         } catch (e: Exception) {
             Log.e(
-                "GalleryViewModel",
-                "Couldn't schedule thumbnail indexing",
-                e
+                "GalleryViewModel", "Couldn't schedule thumbnail indexing", e
             )
 
             false
@@ -557,19 +517,29 @@ class GalleryViewModel @Inject constructor(
 
     private fun openPerson(cluster: PersonCluster) {
         regroupJob?.cancel()
-        regroupJob = viewModelScope.launch(Dispatchers.Default) {
-            val mediaIds = faceRepository.getMediaIdsForCluster(cluster.id).toHashSet()
-            val viewMode = uiState.value.configState.currentViewMode
-            val personMedia =
-                uiState.value.contentState.masterMediaList.filter { it.id in mediaIds }
+
+        regroupJob = viewModelScope.launch {
+            val (personMedia, groupings) = withContext(Dispatchers.Default) {
+                val mediaIds = faceRepository.getMediaIdsForCluster(cluster.id).toHashSet()
+
+                val media = uiState.value.contentState.masterMediaList.filter { it.id in mediaIds }
                     .toPersistentList()
-            val grouped = groupMediaUseCase(personMedia, viewMode)
+
+                media to groupMediaUseCase.groupAll(media)
+            }
 
             setState {
+                if (!configState.hasPermission) {
+                    return@setState this
+                }
+
                 copy(
                     interactionState = interactionState.withoutSelection()
-                        .copy(openedPersonCluster = cluster), contentState = contentState.copy(
-                        displayedMediaList = personMedia, groupedMedia = grouped
+                        .copy(openedPersonCluster = cluster),
+                    contentState = contentState.withTimeline(
+                        mediaList = personMedia,
+                        groupings = groupings,
+                        viewMode = configState.currentViewMode
                     )
                 )
             }
@@ -583,7 +553,7 @@ class GalleryViewModel @Inject constructor(
                     .copy(openedPersonCluster = null)
             )
         }
-        regroupWithFilter(viewMode = uiState.value.configState.currentViewMode) {
+        regroupWithFilter {
             resolveTabMediaList(uiState.value)
         }
     }
@@ -608,27 +578,28 @@ class GalleryViewModel @Inject constructor(
         }
     }
 
-    private fun regroupMedia(mediaList: List<MediaAsset>, viewMode: GalleryViewMode) {
-        regroupJob?.cancel()
-        regroupJob = viewModelScope.launch(Dispatchers.Default) {
-            val grouped = groupMediaUseCase(mediaList, viewMode)
-            setState {
-                copy(contentState = contentState.copy(groupedMedia = grouped))
-            }
-        }
-    }
 
     private fun regroupWithFilter(
-        viewMode: GalleryViewMode, filterBlock: () -> ImmutableList<MediaAsset>
+        filterBlock: () -> ImmutableList<MediaAsset>
     ) {
         regroupJob?.cancel()
-        regroupJob = viewModelScope.launch(Dispatchers.Default) {
-            val filtered = filterBlock()
-            val grouped = groupMediaUseCase(filtered, viewMode)
+
+        regroupJob = viewModelScope.launch {
+            val (filtered, groupings) = withContext(Dispatchers.Default) {
+                val media = filterBlock()
+                media to groupMediaUseCase.groupAll(media)
+            }
+
             setState {
+                if (!configState.hasPermission) {
+                    return@setState this
+                }
+
                 copy(
-                    contentState = contentState.copy(
-                        displayedMediaList = filtered, groupedMedia = grouped
+                    contentState = contentState.withTimeline(
+                        mediaList = filtered,
+                        groupings = groupings,
+                        viewMode = configState.currentViewMode
                     )
                 )
             }
@@ -830,8 +801,7 @@ class GalleryViewModel @Inject constructor(
                             minOf(startIndex, endIndex), maxOf(startIndex, endIndex) + 1
                         )
                         selection.copy(
-                            selectedMediaIds = selectedIds.addAll(range),
-                            rangeStartMediaId = null
+                            selectedMediaIds = selectedIds.addAll(range), rangeStartMediaId = null
                         )
                     }
                 }
@@ -854,7 +824,7 @@ class GalleryViewModel @Inject constructor(
                 interactionState = interactionState.withoutSelection().copy(selectedTab = tab)
             )
         }
-        regroupWithFilter(viewMode = currentState.configState.currentViewMode) {
+        regroupWithFilter {
             getFilteredMediaUseCase(
                 masterList = currentState.contentState.masterMediaList,
                 favouriteList = currentState.contentState.favouriteMediaList,
@@ -896,6 +866,8 @@ class GalleryViewModel @Inject constructor(
                 }
             }
         } else {
+            regroupJob?.cancel()
+            regroupJob = null
             mediaObserverJob?.cancel()
             mediaObserverJob = null
 
@@ -918,6 +890,7 @@ class GalleryViewModel @Inject constructor(
                         favouriteMediaList = persistentListOf(),
                         favoriteMediaIds = persistentSetOf(),
                         groupedMedia = persistentMapOf(),
+                        groupedMediaByMode = persistentMapOf(),
                         albums = persistentListOf()
                     )
                 )
@@ -961,8 +934,7 @@ class GalleryViewModel @Inject constructor(
         setState {
             copy(
                 configState = configState.copy(
-                    isLoading = !hasLoadedMedia,
-                    error = null
+                    isLoading = !hasLoadedMedia, error = null
                 )
             )
         }
@@ -970,11 +942,7 @@ class GalleryViewModel @Inject constructor(
         try {
             val media = mediaRepository.getAllMedia().first()
 
-            val indexingRequested = if (!hasLoadedMedia) {
-                prepareThumbnailStartup(media)
-            } else {
-                false
-            }
+            val indexingRequested = !hasLoadedMedia && prepareThumbnailStartup(media)
 
             if (!uiState.value.configState.hasPermission) {
                 return
@@ -982,48 +950,35 @@ class GalleryViewModel @Inject constructor(
 
             val stateSnapshot = uiState.value
 
-            val (
-                immutableMedia,
-                processedAlbums,
-                newDisplayedList,
-                initialGrouped
-            ) = withContext(Dispatchers.Default) {
+            val (immutableMedia, processedAlbums, newDisplayedList, initialGrouped) = withContext(
+                Dispatchers.Default
+            ) {
 
                 val immMedia = media.toImmutableList()
 
-                val albums = immMedia
-                    .groupBy {
-                        it.folderName ?: "Unknown"
-                    }
-                    .map { (folderName, items) ->
-                        Album(
-                            name = folderName,
-                            mediaCount = items.size,
-                            coverMedia = items.first()
-                        )
-                    }
-                    .sortedBy { it.name }
-                    .toImmutableList()
+                val albums = immMedia.groupBy {
+                    it.folderName ?: "Unknown"
+                }.map { (folderName, items) ->
+                    Album(
+                        name = folderName, mediaCount = items.size, coverMedia = items.first()
+                    )
+                }.sortedBy { it.name }.toImmutableList()
 
                 val displayed = when {
 
                     stateSnapshot.interactionState.openedAlbum != null -> {
                         immMedia.filter {
-                            (it.folderName ?: "Unknown") ==
-                                    stateSnapshot.interactionState
-                                        .openedAlbum.name
+                            (it.folderName
+                                ?: "Unknown") == stateSnapshot.interactionState.openedAlbum.name
                         }.toImmutableList()
                     }
 
-                    stateSnapshot.interactionState
-                        .openedPersonCluster != null -> {
+                    stateSnapshot.interactionState.openedPersonCluster != null -> {
 
                         stateSnapshot.contentState.displayedMediaList
                     }
 
-                    else -> when (
-                        stateSnapshot.interactionState.selectedTab
-                    ) {
+                    else -> when (stateSnapshot.interactionState.selectedTab) {
 
                         GalleryTab.ALL -> immMedia
 
@@ -1037,15 +992,9 @@ class GalleryViewModel @Inject constructor(
 
                         GalleryTab.OTHERS -> {
 
-                            if (
-                                stateSnapshot.interactionState
-                                    .othersSelection ==
-                                OthersSelection.FAVOURITES
-                            ) {
+                            if (stateSnapshot.interactionState.othersSelection == OthersSelection.FAVOURITES) {
 
-                                val favouriteIds =
-                                    stateSnapshot.contentState
-                                        .favoriteMediaIds
+                                val favouriteIds = stateSnapshot.contentState.favoriteMediaIds
 
                                 immMedia.filter {
                                     it.id in favouriteIds
@@ -1058,16 +1007,10 @@ class GalleryViewModel @Inject constructor(
                     }
                 }
 
-                val grouped = groupMediaUseCase(
-                    displayed,
-                    stateSnapshot.configState.currentViewMode
-                )
+                val grouped = groupMediaUseCase.groupAll(displayed)
 
                 Quadruple(
-                    immMedia,
-                    albums,
-                    displayed,
-                    grouped
+                    immMedia, albums, displayed, grouped
                 )
             }
 
@@ -1080,14 +1023,13 @@ class GalleryViewModel @Inject constructor(
             setState {
                 copy(
                     configState = configState.copy(
-                        isLoading = false,
-                        error = null
-                    ),
-                    contentState = contentState.copy(
-                        masterMediaList = immutableMedia,
-                        displayedMediaList = newDisplayedList,
-                        groupedMedia = initialGrouped,
-                        albums = processedAlbums
+                        isLoading = false, error = null
+                    ), contentState = contentState.copy(
+                        masterMediaList = immutableMedia, albums = processedAlbums
+                    ).withTimeline(
+                        mediaList = newDisplayedList,
+                        groupings = initialGrouped,
+                        viewMode = configState.currentViewMode
                     )
                 )
             }
@@ -1109,21 +1051,19 @@ class GalleryViewModel @Inject constructor(
         } catch (e: Exception) {
 
             Log.e(
-                "GalleryViewModel",
-                "Media refresh failed",
-                e
+                "GalleryViewModel", "Media refresh failed", e
             )
 
             setState {
                 copy(
                     configState = configState.copy(
-                        isLoading = false,
-                        error = "Couldn't refresh the media library."
+                        isLoading = false, error = "Couldn't refresh the media library."
                     )
                 )
             }
         }
     }
+
     private suspend fun requestSearchIndexing() {
         try {
             searchIndexingController.enqueue()
@@ -1151,12 +1091,12 @@ class GalleryViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 mediaRepository.getFavorites().map { favourites ->
-                favourites.map { it.id }.toSet()
-            }.distinctUntilChanged().onEach {
-                if (uiState.value.configState.hasPermission) {
-                    requestSearchIndexing()
-                }
-            },
+                    favourites.map { it.id }.toSet()
+                }.distinctUntilChanged().onEach {
+                    if (uiState.value.configState.hasPermission) {
+                        requestSearchIndexing()
+                    }
+                },
                 uiState.map { it.contentState.masterMediaList }
                     .distinctUntilChanged()) { favouriteIds, media ->
                 media.filter { it.id in favouriteIds }
@@ -1169,13 +1109,10 @@ class GalleryViewModel @Inject constructor(
 
                 val (immutableFavourites, ids, groupedFavs) = withContext(Dispatchers.Default) {
                     val immFavs = favourites.toImmutableList()
-
                     val favIds = favourites.map { it.id }.toImmutableSet()
 
                     val grouped = if (isViewingFavourites) {
-                        groupMediaUseCase(
-                            immFavs, stateSnapshot.configState.currentViewMode
-                        )
+                        groupMediaUseCase.groupAll(immFavs)
                     } else {
                         null
                     }
@@ -1184,18 +1121,27 @@ class GalleryViewModel @Inject constructor(
                 }
 
                 setState {
-                    if (!configState.hasPermission) return@setState this
+                    if (!configState.hasPermission) {
+                        return@setState this
+                    }
+
+                    val stillViewingFavourites =
+                        interactionState.openedAlbum == null && interactionState.openedPersonCluster == null && interactionState.selectedTab == GalleryTab.OTHERS && interactionState.othersSelection == OthersSelection.FAVOURITES
+
+                    val updatedContent = contentState.copy(
+                        favouriteMediaList = immutableFavourites, favoriteMediaIds = ids
+                    )
+
                     copy(
-                        contentState = contentState.copy(
-                            favouriteMediaList = immutableFavourites,
-                            favoriteMediaIds = ids,
-                            displayedMediaList = if (isViewingFavourites) {
-                                immutableFavourites
-                            } else {
-                                contentState.displayedMediaList
-                            },
-                            groupedMedia = groupedFavs ?: contentState.groupedMedia
-                        )
+                        contentState = if (stillViewingFavourites && groupedFavs != null) {
+                            updatedContent.withTimeline(
+                                mediaList = immutableFavourites,
+                                groupings = groupedFavs,
+                                viewMode = configState.currentViewMode
+                            )
+                        } else {
+                            updatedContent
+                        }
                     )
                 }
             }

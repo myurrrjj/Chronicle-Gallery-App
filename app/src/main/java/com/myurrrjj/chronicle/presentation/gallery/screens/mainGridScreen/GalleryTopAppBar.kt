@@ -3,6 +3,7 @@ package com.myurrrjj.chronicle.presentation.gallery.screens.mainGridScreen
 import androidx.compose.animation.AnimatedVisibility as MotionVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -41,7 +42,11 @@ fun GalleryTopAppBar(
     onEvent: (GalleryEvent) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-
+    val animatedMediaCount by animateIntAsState(
+        targetValue = mediaCount,
+        animationSpec = tween(250),
+        label = "MediaCount"
+    )
     val containerColor by animateColorAsState(
         targetValue = if (selectionMode) {
             colors.surfaceContainerHigh
@@ -65,7 +70,7 @@ fun GalleryTopAppBar(
             modifier = Modifier.fillMaxWidth()
         ) {
             GalleryTopBar(
-                mediaCount = mediaCount,
+                mediaCount = animatedMediaCount,
                 selectionMode = selectionMode,
                 selectedCount = selectedMediaCount,
                 totalDisplayedCount = totalDisplayedCount,

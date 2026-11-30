@@ -2,7 +2,6 @@ package com.myurrrjj.benchmark
 
 import android.os.Build
 import android.os.SystemClock
-import android.util.Log
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.ExperimentalMetricApi
 import androidx.benchmark.macro.FrameTimingMetric
@@ -11,7 +10,6 @@ import androidx.benchmark.macro.MemoryUsageMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -19,17 +17,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val TARGET_PACKAGE = "com.myurrrjj.chronicle.testRelease"
-private const val TAG = "GalleryBenchmark"
+private const val MODE_SWITCH_ACTION = "com.myurrrjj.chronicle.benchmark.CHANGE_VIEW_MODE"
 
 private const val FIND_TIMEOUT_MS = 5_000L
-private const val MAX_GESTURE_ATTEMPTS = 3
 private const val SWIPE_STEPS = 20
 private const val FLING_STEPS = 4
 private const val FLING_CHAIN_DELAY_MS = 60L
-private const val REGROUP_SETTLE_MS = 350L
 
-private const val PINCH_PERCENT = 0.55f
-private const val PINCH_SPEED_PX_PER_SEC = 2500
+private const val MODE_TIMEOUT_MS = 30_000L
+private const val MODE_STABLE_MS = 1_200L
+private const val MODE_POLL_MS = 100L
 
 private const val IDLE_TIMEOUT_MS = 1_000L
 
@@ -62,49 +59,31 @@ private fun MacrobenchmarkScope.galleryNode(): UiObject2 =
         "No accessibility node found for $TARGET_PACKAGE within ${FIND_TIMEOUT_MS}ms"
     }
 
-private fun MacrobenchmarkScope.pinch(open: Boolean) {
-    val name = if (open) "pinchOpen" else "pinchClose"
-    var lastError: Throwable? = null
+private fun MacrobenchmarkScope.waitForSettledMode(mode: String) {
+    val selector = By.res("gallery_grid_$mode")
+    val deadline = SystemClock.elapsedRealtime() + MODE_TIMEOUT_MS
+    var stableSince: Long? = null
 
-    repeat(MAX_GESTURE_ATTEMPTS) { attempt ->
-        try {
-            galleryNode().apply {
-                setGestureMargin(device.displayWidth / 10)
+    while (SystemClock.elapsedRealtime() < deadline) {
+        val ready = device.hasObject(selector)
+        val now = SystemClock.elapsedRealtime()
 
-                if (open) {
-                    pinchOpen(
-                        PINCH_PERCENT,
-                        PINCH_SPEED_PX_PER_SEC
-                    )
-                } else {
-                    pinchClose(
-                        PINCH_PERCENT,
-                        PINCH_SPEED_PX_PER_SEC
-                    )
-                }
-            }
-
-            waitForUi()
-            SystemClock.sleep(REGROUP_SETTLE_MS)
-            waitForUi()
-
-            return
-
-        } catch (e: StaleObjectException) {
-            lastError = e
-
-            Log.w(
-                TAG,
-                "$name hit a stale node (attempt ${attempt + 1}/$MAX_GESTURE_ATTEMPTS), re-resolving"
-            )
-
-            waitForUi()
+        if (ready) {
+            val start = stableSince ?: now.also { stableSince = it }
+            if (now - start >= MODE_STABLE_MS && now < deadline) return
+        } else {
+            stableSince = null
         }
+
+        SystemClock.sleep(MODE_POLL_MS)
     }
 
+    val visibleModes = listOf("DAY", "MONTH", "YEAR")
+        .flatMap { listOf("gallery_grid_$it", "gallery_grid_${it}_busy") }
+        .filter { device.hasObject(By.res(it)) }
+
     throw AssertionError(
-        "$name failed after $MAX_GESTURE_ATTEMPTS attempts: node kept going stale",
-        lastError
+        "$mode grid did not settle within ${MODE_TIMEOUT_MS}ms. Visible: $visibleModes"
     )
 }
 
@@ -117,17 +96,21 @@ private fun MacrobenchmarkScope.launchGallery(
         it.putExtra("thumbnail_pipeline", pipeline)
     }
 
-    check(
-        device.wait(
-            Until.hasObject(By.res("gallery_grid_$mode")),
-            30_000L
-        )
-    ) {
-        "Failed to open $mode gallery grid"
-    }
+    waitForSettledMode(mode)
+}
 
-    waitForUi()
-    SystemClock.sleep(REGROUP_SETTLE_MS)
+private fun MacrobenchmarkScope.switchMode(
+    from: String,
+    to: String
+) {
+    waitForSettledMode(from)
+
+    device.executeShellCommand(
+        "am broadcast --receiver-foreground -a $MODE_SWITCH_ACTION " +
+                "-p $TARGET_PACKAGE --es gallery_view_mode $to"
+    )
+
+    waitForSettledMode(to)
 }
 
 private fun MacrobenchmarkScope.scrollVerticalCycle(
@@ -208,7 +191,7 @@ class GalleryCombinedPerformanceBenchmark {
 
     @OptIn(ExperimentalMetricApi::class)
     @Test
-    fun scrollAndPinchFullJourney() =
+    fun scrollAndSwitchFullJourney() =
         benchmarkRule.measureRepeated(
             packageName = TARGET_PACKAGE,
             metrics = listOf(
@@ -228,11 +211,11 @@ class GalleryCombinedPerformanceBenchmark {
             }
         ) {
             scrollVerticalCycle(3, 3)
-            pinch(false)
-            pinch(false)
+            switchMode("DAY", "MONTH")
+            switchMode("MONTH", "YEAR")
             scrollVerticalCycle(2, 2)
-            pinch(true)
-            pinch(true)
+            switchMode("YEAR", "MONTH")
+            switchMode("MONTH", "DAY")
         }
 
     @OptIn(ExperimentalMetricApi::class)
@@ -253,8 +236,7 @@ class GalleryCombinedPerformanceBenchmark {
                 killProcess()
                 pressHome()
                 grantMediaPermissions()
-                launchGallery("DAY")
-                pinch(false)
+                launchGallery("MONTH")
             }
         ) {
             scrollVerticalCycle(4, 4)
@@ -278,9 +260,7 @@ class GalleryCombinedPerformanceBenchmark {
                 killProcess()
                 pressHome()
                 grantMediaPermissions()
-                launchGallery("DAY")
-                pinch(open = false)
-                pinch(open = false)
+                launchGallery("YEAR")
             }
         ) {
             scrollVerticalCycle(
@@ -309,8 +289,8 @@ class GalleryCombinedPerformanceBenchmark {
                 grantMediaPermissions()
                 launchGallery("DAY")
                 scrollVerticalCycle(3, 3)
-                pinch(false)
-                pinch(false)
+                switchMode("DAY", "MONTH")
+                switchMode("MONTH", "YEAR")
             }
         ) {
             scrollVerticalCycle(5, 5)
@@ -343,6 +323,27 @@ class GalleryCombinedPerformanceBenchmark {
             mode = "MONTH",
             pipeline = "raw"
         )
+
+    @Test
+    fun viewModeTransitions() =
+        benchmarkRule.measureRepeated(
+            packageName = TARGET_PACKAGE,
+            metrics = listOf(FrameTimingMetric()),
+            compilationMode = CompilationMode.Partial(),
+            startupMode = null,
+            iterations = 5,
+            setupBlock = {
+                killProcess()
+                pressHome()
+                grantMediaPermissions()
+                launchGallery("DAY")
+            }
+        ) {
+            switchMode("DAY", "MONTH")
+            switchMode("MONTH", "YEAR")
+            switchMode("YEAR", "MONTH")
+            switchMode("MONTH", "DAY")
+        }
 
     @OptIn(ExperimentalMetricApi::class)
     private fun benchmarkGrid(
