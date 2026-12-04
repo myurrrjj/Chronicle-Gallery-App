@@ -1,6 +1,7 @@
 package com.myurrrjj.chronicle.presentation.gallery.components
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,10 +24,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -45,6 +48,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun UniversalMediaGrid(
@@ -88,6 +92,35 @@ fun UniversalMediaGrid(
 
     val isDense = currentViewMode.isDense
     val isMicroCell = currentViewMode.isMicroCell
+    val upgradeIds = remember(gridState, currentViewMode) {
+        mutableStateOf<Set<Long>>(emptySet())
+    }
+    LaunchedEffect(
+        gridState,
+        currentViewMode,
+        tabAnimatedVisibilityScope,
+        albumAnimatedVisibilityScope
+    ) {
+        if (!isDense) {
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            if (gridState.isScrollInProgress || sharedTransitionScope.isTransitionActive || tabAnimatedVisibilityScope.transition.targetState != EnterExitState.Visible || albumAnimatedVisibilityScope.transition.targetState != EnterExitState.Visible) {
+                emptySet()
+            } else {
+                gridState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long }
+                    .toSet()
+            }
+        }.collectLatest { visibleIds ->
+            upgradeIds.value.intersect(visibleIds)
+            if (visibleIds.isEmpty()) {
+                return@collectLatest
+            }
+            delay(200L)
+            upgradeIds.value = visibleIds
+        }
+    }
+
     var placementAnimationsEnabled by remember(currentViewMode) {
         mutableStateOf(false)
     }
@@ -126,10 +159,9 @@ fun UniversalMediaGrid(
             GalleryViewMode.YEAR -> 4
         }
 
-        groupedMedia.isNotEmpty() &&
-                groupedMedia.keys.all {
-                    it.length == expectedKeyLength
-                }
+        groupedMedia.isNotEmpty() && groupedMedia.keys.all {
+            it.length == expectedKeyLength
+        }
     }
 
     LazyVerticalGrid(
@@ -155,10 +187,8 @@ fun UniversalMediaGrid(
                 }
             }
             .galleryZoomGesture(
-                currentMode = currentViewMode,
-                onViewModeChanged = onViewModeChanged
-            )
-    ) {
+                currentMode = currentViewMode, onViewModeChanged = onViewModeChanged
+            )) {
         groupedMedia.forEach { (groupKey, mediaItems) ->
             if (mediaItems.isNotEmpty()) {
                 item(
@@ -168,9 +198,7 @@ fun UniversalMediaGrid(
                 ) {
                     val firstTimestamp = mediaItems.first().dateAdded
                     val headerText = remember(
-                        groupKey,
-                        currentViewMode,
-                        firstTimestamp
+                        groupKey, currentViewMode, firstTimestamp
                     ) {
                         currentViewMode.formatHeader(firstTimestamp)
                     }
@@ -192,12 +220,16 @@ fun UniversalMediaGrid(
                     val mediaItem = mediaItems[index]
                     val isSelected = selectedMediaIds.contains(mediaItem.id)
                     val itemId = mediaItem.id
+                    val upgradeAllowed by remember(itemId, upgradeIds) {
+                        derivedStateOf {
+                            itemId in upgradeIds.value
+                        }
+
+                    }
                     val isSharedTarget = itemId == activeSharedMediaId
                     val isAlbumCoverTarget = itemId == openedAlbumCoverId
                     val transitionActive =
-                        !isDense &&
-                                (isSharedTarget || isAlbumCoverTarget) &&
-                                sharedTransitionScope.isTransitionActive
+                        !isDense && (isSharedTarget || isAlbumCoverTarget) && sharedTransitionScope.isTransitionActive
                     MediaItemCard(
                         isGridScrolling = if (isMicroCell) isGridScrolling else null,
                         isDense = isDense,
@@ -221,6 +253,7 @@ fun UniversalMediaGrid(
                         isSharedTarget = isSharedTarget,
                         onMediaClick = onMediaClick,
                         onToggleSelection = onToggleSelection,
+                        upgradeAllowed = upgradeAllowed
                     )
                 }
             }
@@ -229,14 +262,13 @@ fun UniversalMediaGrid(
 }
 
 private fun LazyGridItemScope.timelineItemAnimation(
-    isMicroCell: Boolean,
-    placementAnimationsEnabled: Boolean
+    isMicroCell: Boolean, placementAnimationsEnabled: Boolean
 ): Modifier {
     return when {
         isMicroCell -> Modifier
-        !placementAnimationsEnabled -> Modifier.animateItem(
-            placementSpec = null
-        )
+//        !placementAnimationsEnabled -> Modifier.animateItem(
+//            placementSpec = null
+//        )
 
         else -> Modifier.animateItem()
     }
@@ -244,10 +276,7 @@ private fun LazyGridItemScope.timelineItemAnimation(
 
 @Composable
 private fun MediaGroupHeader(
-    title: String,
-    mediaCount: Int,
-    viewMode: GalleryViewMode,
-    modifier: Modifier = Modifier
+    title: String, mediaCount: Int, viewMode: GalleryViewMode, modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -268,16 +297,13 @@ private fun MediaGroupHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                horizontal = 6.dp,
-                vertical = 10.dp
+                horizontal = 6.dp, vertical = 10.dp
             )
             .background(
-                color = colors.surfaceContainerHigh,
-                shape = RoundedCornerShape(16.dp)
+                color = colors.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)
             )
             .padding(
-                horizontal = 14.dp,
-                vertical = 12.dp
+                horizontal = 14.dp, vertical = 12.dp
             )
             .semantics { heading() },
         verticalAlignment = Alignment.CenterVertically,
@@ -288,8 +314,7 @@ private fun MediaGroupHeader(
                 .width(4.dp)
                 .height(accentHeight)
                 .background(
-                    color = colors.primary,
-                    shape = CircleShape
+                    color = colors.primary, shape = CircleShape
                 )
         )
 
@@ -308,12 +333,10 @@ private fun MediaGroupHeader(
             color = colors.onSecondaryContainer,
             modifier = Modifier
                 .background(
-                    color = colors.secondaryContainer,
-                    shape = CircleShape
+                    color = colors.secondaryContainer, shape = CircleShape
                 )
                 .padding(
-                    horizontal = 12.dp,
-                    vertical = 8.dp
+                    horizontal = 12.dp, vertical = 8.dp
                 )
         )
     }

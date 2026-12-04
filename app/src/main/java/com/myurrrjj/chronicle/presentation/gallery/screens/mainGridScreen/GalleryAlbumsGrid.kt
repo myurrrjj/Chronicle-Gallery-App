@@ -40,7 +40,7 @@ fun SharedTransitionScope.GalleryAlbumsGrid(
         modifier = Modifier.fillMaxSize()
     ) {
         items(
-            count = albums.size, key = { index -> albums[index].name ?: "Unknown" }) { index ->
+            count = albums.size, key = { index -> albums[index].id }) { index ->
             val album = albums[index]
 
             AlbumCard(

@@ -24,8 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.myurrrjj.chronicle.core.presentation.components.bouncyClick
+import com.myurrrjj.chronicle.core.util.GalleryImageRequests
 import com.myurrrjj.chronicle.core.util.ThumbnailSizes
 import com.myurrrjj.chronicle.presentation.gallery.model.Album
 
@@ -38,16 +38,22 @@ fun SharedTransitionScope.AlbumCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(album.coverMedia.uriString, album.coverMedia.id) {
-        ImageRequest.Builder(context).data(album.coverMedia.uriString).size(ThumbnailSizes.MAX_EDGE)
-            .memoryCacheKey(
-                ThumbnailSizes.cacheKey(album.coverMedia.uriString, ThumbnailSizes.MAX_EDGE)
-            ).setParameter("is_thumbnail", true).build()
+    val imageRequest = remember(
+        context,
+        album.coverMedia.uriString,
+        album.coverMedia.thumbnailCacheKey
+    ) {
+        GalleryImageRequests.nativeThumbnail(
+            context = context,
+            media = album.coverMedia,
+            size = ThumbnailSizes.MAX_EDGE
+        )
     }
 
-    Column(modifier = modifier
-        .bouncyClick { onClick() }
-        .padding(4.dp)) {
+    Column(
+        modifier = modifier
+            .bouncyClick { onClick() }
+            .padding(4.dp)) {
         Box(
             modifier = Modifier
                 .aspectRatio(1f)
@@ -82,7 +88,7 @@ fun SharedTransitionScope.AlbumCard(
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .sharedBounds(
-                    sharedContentState = rememberSharedContentState(key = "album_title_${album.name}"),
+                    sharedContentState = rememberSharedContentState(key = "album_title_${album.id}"),
                     animatedVisibilityScope = albumAnimatedVisibilityScope,
                     resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds
                 )

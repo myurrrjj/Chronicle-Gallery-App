@@ -3,7 +3,6 @@ package com.myurrrjj.chronicle.presentation.gallery.screens
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
-import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -105,8 +104,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import coil.imageLoader
-import coil.request.ImageRequest
-import com.myurrrjj.chronicle.core.util.ThumbnailSizes
+import com.myurrrjj.chronicle.core.util.GalleryImageRequests
 import com.myurrrjj.chronicle.presentation.gallery.GalleryViewModel
 import com.myurrrjj.chronicle.presentation.gallery.components.ControlPosition
 import com.myurrrjj.chronicle.presentation.gallery.components.CustomVideoPlayer
@@ -126,7 +124,6 @@ import com.myurrrjj.chronicle.presentation.gallery.components.selectTrack
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.milliseconds
 
 
 fun Activity.enforceImmersiveMode(enforce: Boolean) {
@@ -163,9 +160,7 @@ fun DetailScreen(
     val scopeIds = state.interactionState.detailScopeIds
 
     val pagerMedia = remember(
-        scopeIds,
-        contentState.masterMediaList,
-        contentState.displayedMediaList
+        scopeIds, contentState.masterMediaList, contentState.displayedMediaList
     ) {
         if (scopeIds.isNullOrEmpty()) {
             contentState.displayedMediaList
@@ -279,48 +274,12 @@ fun DetailScreen(
             val media = pagerMedia[page]
 
             val imageRequest = remember(
-                media.uriString,
-                media.thumbnailCacheKey,
-                screenWidthPx,
-                screenHeightPx
+                context, media.uriString, media.thumbnailCacheKey, screenWidthPx, screenHeightPx
             ) {
-                val cachedKey = ThumbnailSizes.findCachedThumbnailKey(
-                    imageLoader = imageLoader,
-                    uriString = media.uriString,
-                    rawRevision = if (
-                        ThumbnailConfig.enabled && !media.isVideo
-                    ) {
-                        media.thumbnailCacheKey
-                    } else {
-                        null
-                    }
+                GalleryImageRequests.detailPreview(
+                    context = context, media = media, width = screenWidthPx, height = screenHeightPx
                 )
-
-                val fullKey = ThumbnailSizes.fullCacheKey(
-                    media.uriString,
-                    media.thumbnailCacheKey
-                )
-
-                ImageRequest.Builder(context)
-                    .crossfade(true)
-                    .data(media.uriString)
-                    .apply {
-                        if (media.isVideo) {
-                            size(ThumbnailSizes.MAX_EDGE)
-                            setParameter("is_thumbnail", true)
-
-                            if (cachedKey != null) {
-                                memoryCacheKey(cachedKey)
-                            }
-                        } else {
-                            size(screenWidthPx, screenHeightPx)
-                            memoryCacheKey(fullKey)
-                        }
-                    }
-                    .placeholderMemoryCacheKey(cachedKey)
-                    .build()
             }
-
 
 
             val isCurrentPage = pagerState.currentPage == page
@@ -561,12 +520,7 @@ fun VideoPlayerOverlay(
     val isPagerSwiping = mediaControlAlignment.isPagerSwiping
 
     LaunchedEffect(
-        isVisible,
-        state.isPlaying,
-        isDragging,
-        activePanel,
-        controlPosition,
-        seekTapSequence
+        isVisible, state.isPlaying, isDragging, activePanel, controlPosition, seekTapSequence
     ) {
         if (isVisible && state.isPlaying && !isDragging && activePanel == OverlayPanel.NONE) {
             delay(3000L)
@@ -577,17 +531,16 @@ fun VideoPlayerOverlay(
     fun performSeek(deltaSeconds: Int) {
         val duration = state.duration.coerceAtLeast(0L)
         val rawTarget = player.currentPosition + (deltaSeconds * 1000L)
-        val clampedTarget = if (duration > 0L) rawTarget.coerceIn(0L, duration) else rawTarget.coerceAtLeast(0L)
+        val clampedTarget =
+            if (duration > 0L) rawTarget.coerceIn(0L, duration) else rawTarget.coerceAtLeast(0L)
         player.seekTo(clampedTarget)
 
-        accumulatedSeekSeconds = if (
-            (deltaSeconds > 0 && accumulatedSeekSeconds < 0) ||
-            (deltaSeconds < 0 && accumulatedSeekSeconds > 0)
-        ) {
-            deltaSeconds
-        } else {
-            accumulatedSeekSeconds + deltaSeconds
-        }
+        accumulatedSeekSeconds =
+            if ((deltaSeconds > 0 && accumulatedSeekSeconds < 0) || (deltaSeconds < 0 && accumulatedSeekSeconds > 0)) {
+                deltaSeconds
+            } else {
+                accumulatedSeekSeconds + deltaSeconds
+            }
         seekTapSequence++
     }
 
@@ -613,8 +566,7 @@ fun VideoPlayerOverlay(
                         }
                     }
                 })
-            }
-    ) {
+            }) {
         AnimatedVisibility(
             visible = isVisible,
             enter = if (isPagerSwiping) fadeIn(tween(150)) else fadeIn(),
@@ -645,9 +597,7 @@ fun VideoPlayerOverlay(
                         .fillMaxWidth()
                         .padding(
                             bottom = WindowInsets.systemBars.asPaddingValues()
-                                .calculateBottomPadding() + 8.dp,
-                            start = 12.dp,
-                            end = 12.dp
+                                .calculateBottomPadding() + 8.dp, start = 12.dp, end = 12.dp
                         )
                         .align(BiasAlignment(horizontalBias, verticalBias)),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -709,12 +659,11 @@ fun VideoPlayerOverlay(
                                         -seekIncrementSeconds
                                     }
                                     AnimatedContent(
-                                        targetState = displayBackward,
-                                        transitionSpec = {
-                                            (slideInVertically { h -> -h } + fadeIn(tween(120))) togetherWith
-                                                    (slideOutVertically { h -> h } + fadeOut(tween(120)))
-                                        },
-                                        label = "seekBackwardCounter"
+                                        targetState = displayBackward, transitionSpec = {
+                                            (slideInVertically { h -> -h } + fadeIn(tween(120))) togetherWith (slideOutVertically { h -> h } + fadeOut(
+                                                tween(120)
+                                            ))
+                                        }, label = "seekBackwardCounter"
                                     ) { value ->
                                         Text(
                                             text = "${value}s",
@@ -754,12 +703,11 @@ fun VideoPlayerOverlay(
                                         seekIncrementSeconds
                                     }
                                     AnimatedContent(
-                                        targetState = displayForward,
-                                        transitionSpec = {
-                                            (slideInVertically { h -> h } + fadeIn(tween(120))) togetherWith
-                                                    (slideOutVertically { h -> -h } + fadeOut(tween(120)))
-                                        },
-                                        label = "seekForwardCounter"
+                                        targetState = displayForward, transitionSpec = {
+                                            (slideInVertically { h -> h } + fadeIn(tween(120))) togetherWith (slideOutVertically { h -> -h } + fadeOut(
+                                                tween(120)
+                                            ))
+                                        }, label = "seekForwardCounter"
                                     ) { value ->
                                         Text(
                                             text = "+${value}s",
@@ -826,16 +774,18 @@ fun VideoPlayerOverlay(
                                                     selected = !subtitlesOn,
                                                     onClick = {
                                                         disableTrackType(player, C.TRACK_TYPE_TEXT)
-                                                    }
-                                                )
+                                                    })
                                                 state.subtitleTracks.forEachIndexed { index, label ->
                                                     OptionPill(
                                                         label = label,
                                                         selected = index == state.selectedSubtitleTrack,
                                                         onClick = {
-                                                            selectTrack(player, C.TRACK_TYPE_TEXT, index)
-                                                        }
-                                                    )
+                                                            selectTrack(
+                                                                player,
+                                                                C.TRACK_TYPE_TEXT,
+                                                                index
+                                                            )
+                                                        })
                                                 }
                                             }
                                         }
@@ -858,9 +808,12 @@ fun VideoPlayerOverlay(
                                                         label = label,
                                                         selected = index == state.selectedAudioTrack,
                                                         onClick = {
-                                                            selectTrack(player, C.TRACK_TYPE_AUDIO, index)
-                                                        }
-                                                    )
+                                                            selectTrack(
+                                                                player,
+                                                                C.TRACK_TYPE_AUDIO,
+                                                                index
+                                                            )
+                                                        })
                                                 }
                                             }
                                         }
@@ -873,7 +826,16 @@ fun VideoPlayerOverlay(
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f)
+                                        val speeds = listOf(
+                                            0.25f,
+                                            0.5f,
+                                            0.75f,
+                                            1.0f,
+                                            1.25f,
+                                            1.5f,
+                                            2.0f,
+                                            2.5f
+                                        )
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -885,10 +847,10 @@ fun VideoPlayerOverlay(
                                                     label = "${speed}x",
                                                     selected = speed == state.playbackSpeed,
                                                     onClick = {
-                                                        player.playbackParameters = PlaybackParameters(speed)
+                                                        player.playbackParameters =
+                                                            PlaybackParameters(speed)
                                                         activePanel = OverlayPanel.NONE
-                                                    }
-                                                )
+                                                    })
                                             }
                                         }
                                     }
@@ -921,12 +883,14 @@ fun VideoPlayerOverlay(
                                     )
                                 }
 
-                                val hasTracks = state.audioTracks.isNotEmpty() || state.subtitleTracks.isNotEmpty()
+                                val hasTracks =
+                                    state.audioTracks.isNotEmpty() || state.subtitleTracks.isNotEmpty()
                                 if (hasTracks) {
                                     val isTracksMenuOpened = activePanel == OverlayPanel.TRACKS
                                     PlayerControlSurface(
                                         onClick = {
-                                            activePanel = if (isTracksMenuOpened) OverlayPanel.NONE else OverlayPanel.TRACKS
+                                            activePanel =
+                                                if (isTracksMenuOpened) OverlayPanel.NONE else OverlayPanel.TRACKS
                                         },
                                         modifier = Modifier.height(44.dp),
                                         shape = RoundedCornerShape(22.dp),
@@ -976,7 +940,8 @@ fun VideoPlayerOverlay(
 
                                 PlayerControlSurface(
                                     onClick = {
-                                        activePanel = if (isSpeedOpen) OverlayPanel.NONE else OverlayPanel.SPEED
+                                        activePanel =
+                                            if (isSpeedOpen) OverlayPanel.NONE else OverlayPanel.SPEED
                                     },
                                     modifier = Modifier.height(44.dp),
                                     shape = RoundedCornerShape(22.dp),
@@ -991,11 +956,12 @@ fun VideoPlayerOverlay(
                                         modifier = Modifier.padding(horizontal = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        val speedTint = if (isSpeedOpen || state.playbackSpeed != 1f) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
+                                        val speedTint =
+                                            if (isSpeedOpen || state.playbackSpeed != 1f) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         Icon(
                                             imageVector = Icons.Rounded.Speed,
                                             contentDescription = "Playback Speed",
@@ -1086,23 +1052,19 @@ fun VideoPlayerOverlay(
                                 fontWeight = FontWeight.Medium
                             )
                             Slider(
-                                value = sliderValue,
-                                onValueChange = { newValue ->
+                                value = sliderValue, onValueChange = { newValue ->
                                     isDragging = true
                                     dragProgress = newValue
-                                },
-                                onValueChangeFinished = {
+                                }, onValueChangeFinished = {
                                     isDragging = false
                                     player.seekTo((dragProgress * state.duration).toLong())
-                                },
-                                colors = SliderDefaults.colors(
+                                }, colors = SliderDefaults.colors(
                                     thumbColor = MaterialTheme.colorScheme.primary,
                                     activeTrackColor = MaterialTheme.colorScheme.primary,
                                     inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                         alpha = 0.35f
                                     )
-                                ),
-                                modifier = Modifier
+                                ), modifier = Modifier
                                     .weight(1f)
                                     .height(30.dp)
                             )
@@ -1127,8 +1089,7 @@ fun VideoPlayerOverlay(
                                     resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
                                     zIndexInOverlay = 1f
                                 ),
-                                allowedActions = DetailAction.entries.filter { it != DetailAction.COPY }
-                            )
+                                allowedActions = DetailAction.entries.filter { it != DetailAction.COPY })
                         }
                     }
                 }

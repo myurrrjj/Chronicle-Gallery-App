@@ -14,12 +14,16 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -33,8 +37,16 @@ class SearchViewModel @Inject constructor(
 
     private val searchQueryFlow = MutableStateFlow("")
 
-    private val mediaFlow =
-        MutableStateFlow<List<MediaAsset>>(emptyList())
+    private val mediaFlow = MutableStateFlow<List<MediaAsset>>(emptyList())
+
+    private data class SearchMatch(
+        val query: String, val ids: Set<Long>
+    )
+
+    private data class ResolvedSearch(
+        val query: String, val sourceMedia: List<MediaAsset>, val media: List<MediaAsset>
+    )
+
 
     init {
         observeSearchExecution()
@@ -53,8 +65,7 @@ class SearchViewModel @Inject constructor(
             is SearchEvent.OnQueryChanged -> {
                 setState {
                     copy(
-                        query = event.query,
-                        searchError = null
+                        query = event.query, searchError = null
                     )
                 }
 
@@ -96,18 +107,18 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeSearchExecution() {
         viewModelScope.launch {
-            combine(
+
+            val matchedIds: Flow<SearchMatch?> = combine(
                 searchQueryFlow,
-                mediaFlow,
-                searchRepository.observeIndexChanges(),
-                uiState
-                    .map { it.currentViewMode }
-                    .distinctUntilChanged()
-            ) { query, media, _, viewMode ->
-                Triple(query, media, viewMode)
-            }.collectLatest { (query, media, viewMode) ->
+                searchRepository.observeIndexChanges()
+            ) { query, _ ->
+                query
+            }.transformLatest { query ->
+
+                emit(null)
 
                 if (query.isBlank()) {
                     setState {
@@ -117,7 +128,7 @@ class SearchViewModel @Inject constructor(
                             searchError = null
                         )
                     }
-                    return@collectLatest
+                    return@transformLatest
                 }
 
                 delay(300L)
@@ -130,27 +141,12 @@ class SearchViewModel @Inject constructor(
                 }
 
                 try {
-                    val matchedIds = searchRepository
+                    val ids = searchRepository
                         .searchMediaIds(query)
                         .toSet()
 
-                    val grouped = withContext(Dispatchers.Default) {
-                        val matchedMedia = media.filter {
-                            it.id in matchedIds
-                        }
+                    emit(SearchMatch(query, ids))
 
-                        groupMediaUseCase(
-                            matchedMedia,
-                            viewMode
-                        )
-                    }
-
-                    setState {
-                        copy(
-                            groupedResults = grouped,
-                            isSearching = false
-                        )
-                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -165,20 +161,85 @@ class SearchViewModel @Inject constructor(
                     }
                 }
             }
+
+            val resolvedMedia = matchedIds.combine(
+                mediaFlow
+            ) { match, media ->
+                match to media
+            }.mapLatest { (match, media) ->
+
+                if (match == null) {
+                    null
+                } else {
+                    withContext(Dispatchers.Default) {
+                        ResolvedSearch(
+                            query = match.query,
+                            sourceMedia = media,
+                            media = media.filter {
+                                it.id in match.ids
+                            }
+                        )
+                    }
+                }
+            }
+
+            resolvedMedia.combine(
+                uiState
+                    .map { it.currentViewMode }
+                    .distinctUntilChanged()
+            ) { result, viewMode ->
+                result to viewMode
+            }.collectLatest { (result, viewMode) ->
+
+                if (result == null) return@collectLatest
+
+                try {
+                    val grouped = withContext(Dispatchers.Default) {
+                        groupMediaUseCase(result.media, viewMode)
+                    }
+
+                    if (
+                        result.query != searchQueryFlow.value ||
+                        result.sourceMedia !== mediaFlow.value ||
+                        viewMode != uiState.value.currentViewMode
+                    ) {
+                        return@collectLatest
+                    }
+
+                    setState {
+                        copy(
+                            groupedResults = grouped,
+                            isSearching = false
+                        )
+                    }
+
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("SearchViewModel", "Grouping failed", e)
+
+                    setState {
+                        copy(
+                            groupedResults = persistentMapOf(),
+                            isSearching = false,
+                            searchError = "Couldn't display search results."
+                        )
+                    }
+                }
+            }
         }
     }
+
     private fun observeIndexingStatus() {
         viewModelScope.launch {
             try {
-                searchIndexingController.observeStatus()
-                    .collect { status ->
-                        setState {
-                            copy(
-                                isIndexing = status.isRunning,
-                                indexingError = status.error
-                            )
-                        }
+                searchIndexingController.observeStatus().collect { status ->
+                    setState {
+                        copy(
+                            isIndexing = status.isRunning, indexingError = status.error
+                        )
                     }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -186,8 +247,7 @@ class SearchViewModel @Inject constructor(
 
                 setState {
                     copy(
-                        isIndexing = false,
-                        indexingError = "Couldn't observe search indexing."
+                        isIndexing = false, indexingError = "Couldn't observe search indexing."
                     )
                 }
             }
@@ -210,4 +270,5 @@ class SearchViewModel @Inject constructor(
                 }
             }
         }
-    }}
+    }
+}

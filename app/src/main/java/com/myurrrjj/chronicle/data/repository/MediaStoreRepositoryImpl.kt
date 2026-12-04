@@ -109,8 +109,7 @@ class MediaStoreRepositoryImpl @Inject constructor(
         stamps: List<MediaVolumeStamp>?
     ): Flow<List<MediaAsset>> = flow {
         val mediaList = mutableListOf<MediaAsset>()
-        val volumeVersions = stamps.orEmpty()
-            .associate { it.volume to it.version }
+        val volumeVersions = stamps.orEmpty().associate { it.volume to it.version }
 
         val digest = MessageDigest.getInstance("SHA-256")
         val collection = MediaStore.Files.getContentUri("external")
@@ -125,12 +124,16 @@ class MediaStoreRepositoryImpl @Inject constructor(
             MediaStore.MediaColumns.WIDTH,
             MediaStore.MediaColumns.HEIGHT,
             MediaStore.Video.VideoColumns.DURATION,
-            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME
-        ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.BUCKET_ID
+        ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             arrayOf(
-                MediaStore.MediaColumns.VOLUME_NAME,
-                MediaStore.MediaColumns.GENERATION_MODIFIED
+                MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.RELATIVE_PATH
             )
+        } else {
+            emptyArray<String>()
+        } + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            arrayOf(MediaStore.MediaColumns.GENERATION_MODIFIED)
         } else {
             emptyArray<String>()
         }
@@ -166,6 +169,11 @@ class MediaStoreRepositoryImpl @Inject constructor(
             val durationColumn = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
             val bucketColumn =
                 cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+            val bucketIdColumn = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_ID)
+            val relativePathColumn = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+
+
+
             val volumeColumn = cursor.getColumnIndex(
                 MediaStore.MediaColumns.VOLUME_NAME
             )
@@ -177,23 +185,18 @@ class MediaStoreRepositoryImpl @Inject constructor(
                 val id = cursor.getLong(idColumn)
                 val name = cursor.getString(nameColumn) ?: ""
                 val dateAdded = cursor.getLong(dateAddedColumn)
-                val dateTaken = if (
-                    dateTakenColumn >= 0 &&
-                    !cursor.isNull(dateTakenColumn)
-                ) {
+                val dateTaken = if (dateTakenColumn >= 0 && !cursor.isNull(dateTakenColumn)) {
                     cursor.getLong(dateTakenColumn) / 1000L
                 } else {
                     0L
                 }
 
-                val dateModified = if (
-                    dateModifiedColumn >= 0 &&
-                    !cursor.isNull(dateModifiedColumn)
-                ) {
-                    cursor.getLong(dateModifiedColumn)
-                } else {
-                    0L
-                }
+                val dateModified =
+                    if (dateModifiedColumn >= 0 && !cursor.isNull(dateModifiedColumn)) {
+                        cursor.getLong(dateModifiedColumn)
+                    } else {
+                        0L
+                    }
 
                 val mediaDate = when {
                     dateTaken > 0L -> dateTaken
@@ -211,6 +214,25 @@ class MediaStoreRepositoryImpl @Inject constructor(
                     heightColumn
                 ) else null
                 val folderName = cursor.getString(bucketColumn) ?: "Unknown"
+
+                val bucketId = if (bucketIdColumn >= 0) {
+                    cursor.getString(bucketIdColumn)
+                } else null
+
+                val volumeName = if (volumeColumn >= 0) {
+                    cursor.getString(volumeColumn)
+                } else null
+
+                val relativePath = if (relativePathColumn >= 0) {
+                    cursor.getString(relativePathColumn)
+                } else null
+
+                val albumId = "${volumeName ?: "external"}:${
+                    relativePath?.takeIf { it.isNotBlank() }
+                        ?: bucketId
+                        ?: folderName
+                }"
+
                 val duration =
                     if (durationColumn != -1 && !cursor.isNull(durationColumn)) cursor.getLong(
                         durationColumn
@@ -222,30 +244,27 @@ class MediaStoreRepositoryImpl @Inject constructor(
 
                 )
 
-                val thumbnailCacheKey = if (
-                    volumeColumn >= 0 &&
-                    generationColumn >= 0 &&
-                    !cursor.isNull(volumeColumn) &&
-                    !cursor.isNull(generationColumn)
-                ) {
-                    val volume = cursor.getString(volumeColumn)
-                    val version = volumeVersions[volume]
-                    val generation = cursor.getLong(generationColumn)
-
-                    version?.let {
-                        val identity = "$volume|$version|$id|" +
-                                "$generation|$dateAdded|$size|$mimeType"
-
-                        Base64.encodeToString(
-                            digest.digest(identity.toByteArray(Charsets.UTF_8)),
-                            Base64.URL_SAFE or
-                                    Base64.NO_WRAP or
-                                    Base64.NO_PADDING
+                val thumbnailCacheKey =
+                    if (volumeColumn >= 0 && generationColumn >= 0 && !cursor.isNull(volumeColumn) && !cursor.isNull(
+                            generationColumn
                         )
+                    ) {
+                        val volume = cursor.getString(volumeColumn)
+                        val version = volumeVersions[volume]
+                        val generation = cursor.getLong(generationColumn)
+
+                        version?.let {
+                            val identity =
+                                "$volume|$version|$id|" + "$generation|$dateAdded|$size|$mimeType"
+
+                            Base64.encodeToString(
+                                digest.digest(identity.toByteArray(Charsets.UTF_8)),
+                                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+                            )
+                        }
+                    } else {
+                        null
                     }
-                } else {
-                    null
-                }
 
                 mediaList.add(
                     MediaAsset(
@@ -259,7 +278,8 @@ class MediaStoreRepositoryImpl @Inject constructor(
                         height = height,
                         duration = duration,
                         folderName = folderName,
-                        thumbnailCacheKey = thumbnailCacheKey
+                        thumbnailCacheKey = thumbnailCacheKey,
+                        albumId = albumId
 
                     )
                 )

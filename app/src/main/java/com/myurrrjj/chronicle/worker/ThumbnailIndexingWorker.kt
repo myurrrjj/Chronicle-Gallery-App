@@ -10,7 +10,6 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.myurrrjj.chronicle.core.util.RawThumbnailCodec
 import com.myurrrjj.chronicle.core.util.RawThumbnailStore
 import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.core.util.hasFullMediaAccess
@@ -80,6 +79,7 @@ class ThumbnailIndexingWorker @AssistedInject constructor(
             }
 
             thumbnailStore.deleteExperimentalCaches()
+            thumbnailStore.deleteObsoleteSizes()
 
             for (size in sizes) {
                 val keepKeys = targets

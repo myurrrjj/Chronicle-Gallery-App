@@ -6,4 +6,7 @@ data class Album(
     val name: String?,
     val mediaCount: Int,
     val coverMedia: MediaAsset
-)
+) {
+    val id: String
+        get() = coverMedia.albumId
+}

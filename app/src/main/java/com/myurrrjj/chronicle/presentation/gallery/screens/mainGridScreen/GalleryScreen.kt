@@ -281,7 +281,7 @@ fun GalleryScreen(
                     val album = target.album
                     when {
                         person != null -> "person_${person.id}"
-                        album != null -> "album_${album.name ?: "Unknown"}"
+                        album != null -> "album_${album.id}"
                         else -> "gallery"
                     }
                 },

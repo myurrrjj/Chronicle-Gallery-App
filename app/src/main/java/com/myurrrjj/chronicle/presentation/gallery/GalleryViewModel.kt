@@ -190,7 +190,7 @@ class GalleryViewModel @Inject constructor(
                 }
                 regroupWithFilter {
                     uiState.value.contentState.masterMediaList.filter {
-                        (it.folderName ?: "Unknown") == album.name
+                        it.albumId == album.id
                     }.toPersistentList()
                 }
             }
@@ -941,35 +941,28 @@ class GalleryViewModel @Inject constructor(
 
         try {
             val media = mediaRepository.getAllMedia().first()
-
             val indexingRequested = !hasLoadedMedia && prepareThumbnailStartup(media)
-
             if (!uiState.value.configState.hasPermission) {
                 return
             }
-
             val stateSnapshot = uiState.value
-
             val (immutableMedia, processedAlbums, newDisplayedList, initialGrouped) = withContext(
                 Dispatchers.Default
             ) {
-
                 val immMedia = media.toImmutableList()
-
                 val albums = immMedia.groupBy {
-                    it.folderName ?: "Unknown"
-                }.map { (folderName, items) ->
+                    it.albumId
+                }.map { (_, items) ->
                     Album(
-                        name = folderName, mediaCount = items.size, coverMedia = items.first()
+                        name = items.first().folderName ?: "Unknown",
+                        mediaCount = items.size,
+                        coverMedia = items.first()
                     )
                 }.sortedBy { it.name }.toImmutableList()
-
                 val displayed = when {
-
                     stateSnapshot.interactionState.openedAlbum != null -> {
                         immMedia.filter {
-                            (it.folderName
-                                ?: "Unknown") == stateSnapshot.interactionState.openedAlbum.name
+                            it.albumId == stateSnapshot.interactionState.openedAlbum.id
                         }.toImmutableList()
                     }
 

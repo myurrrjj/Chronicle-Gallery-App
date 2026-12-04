@@ -88,7 +88,7 @@ fun SharedTransitionScope.AlbumDetailView(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.sharedBounds(
-                        sharedContentState = rememberSharedContentState(key = "album_title_${album.name}"),
+                        sharedContentState = rememberSharedContentState(key = "album_title_${album.id}"),
                         animatedVisibilityScope = albumAnimatedVisibilityScope,
                         resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds
                     ), maxLines = 2, overflow = TextOverflow.Ellipsis

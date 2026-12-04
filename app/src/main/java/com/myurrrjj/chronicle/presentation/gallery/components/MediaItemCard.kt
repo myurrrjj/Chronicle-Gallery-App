@@ -1,11 +1,9 @@
 package com.myurrrjj.chronicle.presentation.gallery.components
 
-import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -46,18 +44,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import coil.compose.rememberAsyncImagePainter
-import coil.imageLoader
-import coil.memory.MemoryCache
-import coil.request.ImageRequest
-import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.core.util.ThumbnailSizes
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 
 private val CardCornerShape = RoundedCornerShape(12.dp)
 private val AlbumOverlayShape = RoundedCornerShape(16.dp)
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaItemCard(
     isDense: Boolean = false,
@@ -78,126 +70,39 @@ fun MediaItemCard(
     modifier: Modifier = Modifier,
     selectionNumber: Int? = null,
     isRangeStart: Boolean = false,
-    isGridScrolling: (() -> Boolean)? = null
+    isGridScrolling: (() -> Boolean)? = null,
+    upgradeAllowed: Boolean = false
 ) {
     val context = LocalContext.current
     val mediaId = media.id
+//    val imageRequest = remember(
+//        context,
+//        media.uriString,
+//        media.thumbnailCacheKey,
+//        decodePx,
+//        isDense,
+//        isMicroCell
+//    ) {
+//        GalleryImageRequests.gridThumbnail(
+//            context = context,
+//            media = media,
+//            decodePx = decodePx,
+//            isDense = isDense,
+//            isMicroCell = isMicroCell
+//        )
+//    }
 
-    val imageRequest = remember(
-        media.uriString,
-        media.thumbnailCacheKey,
-        decodePx,
-        isSharedTarget,
-        isDense,
-        isMicroCell,
-        isGridScrolling,
-        isAlbumCoverTarget
-    ) {
-
-        val rawSize = media.thumbnailCacheKey?.let {
-            ThumbnailConfig.rawSizeFor(
-                isDense = isDense,
-                isMicroCell = isMicroCell,
-                decodePx = decodePx
-            )
-        }
-
-        val rawKey = if (rawSize != null) {
-            media.thumbnailCacheKey
+    val painter = rememberProgressiveThumbnailPainter(
+        media = media,
+        decodePx = decodePx,
+        isDense = isDense,
+        isMicroCell = isMicroCell,
+        upgradeAllowed = upgradeAllowed,
+        filterQuality = if (isMicroCell && !isSharedTarget) {
+            FilterQuality.None
         } else {
-            null
+            FilterQuality.Low
         }
-
-        val thumbKey = if (
-            rawKey != null && rawSize != null
-        ) {
-            ThumbnailSizes.rawCacheKey(
-                revision = rawKey,
-                size = rawSize
-            )
-        } else {
-            ThumbnailSizes.cacheKey(
-                media.uriString,
-                decodePx,
-                rgb565 = isMicroCell
-            )
-        }
-
-        val fullKey = if (isSharedTarget) {
-            ThumbnailSizes.fullCacheKey(
-                media.uriString,
-                media.thumbnailCacheKey
-            )
-        } else {
-            null
-        }
-
-        val hasFullInCache =
-            fullKey != null &&
-                    context.imageLoader.memoryCache
-                        ?.get(MemoryCache.Key(fullKey)) != null
-
-        if (hasFullInCache) {
-
-            ImageRequest.Builder(context)
-                .data(media.uriString)
-                .memoryCacheKey(fullKey)
-                .placeholderMemoryCacheKey(thumbKey)
-                .build()
-
-        } else {
-
-            ImageRequest.Builder(context)
-                .data(media.uriString)
-                .size(rawSize ?: decodePx)
-                .bitmapConfig(
-                    if (isMicroCell || rawKey != null) {
-                        Bitmap.Config.RGB_565
-                    } else {
-                        Bitmap.Config.ARGB_8888
-                    }
-                )
-                .memoryCacheKey(thumbKey)
-                .setParameter(
-                    "is_thumbnail",
-                    true
-                )
-                .setParameter(
-                    "scroll_check",
-                    if (!isSharedTarget && !isAlbumCoverTarget) {
-                        isGridScrolling
-                    } else {
-                        null
-                    },
-                    memoryCacheKey = null
-                )
-                .apply {
-                    if (
-                        rawKey != null &&
-                        rawSize != null
-                    ) {
-                        setParameter(
-                            "raw_thumbnail_key",
-                            rawKey,
-                            memoryCacheKey = null
-                        )
-
-                        setParameter(
-                            "raw_thumbnail_size",
-                            rawSize,
-                            memoryCacheKey = null
-                        )
-                    }
-                }
-                .build()
-        }
-    }
-
-
-    val painter = rememberAsyncImagePainter(
-        model = imageRequest,
-        contentScale = ContentScale.Crop,
-        filterQuality = if (isMicroCell && !isSharedTarget) FilterQuality.None else FilterQuality.Low
     )
 
     val clickHandler = remember(mediaId, selectionMode, onToggleSelection, onMediaClick) {

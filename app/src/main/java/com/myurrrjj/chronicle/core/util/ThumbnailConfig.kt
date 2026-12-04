@@ -9,8 +9,8 @@ internal object ThumbnailConfig {
     const val USE_RAW_YEAR = true
     const val USE_RAW_MONTH = true
 
-    const val YEAR_SIZE = 128
-    const val MONTH_SIZE = 256
+    const val YEAR_SIZE = 64
+    const val MONTH_SIZE = 128
 
     const val YEAR_MAX_ITEMS = 16_384
     const val MONTH_MAX_ITEMS = 8_192
@@ -28,16 +28,14 @@ internal object ThumbnailConfig {
     var mediaAccessGranted: Boolean = false
 
     val enabled: Boolean
-        get() = enabledFor(YEAR_SIZE) ||
-                enabledFor(MONTH_SIZE)
+        get() = enabledFor(YEAR_SIZE) || enabledFor(MONTH_SIZE)
 
     val isBenchmarkComparison: Boolean
         get() = benchmarkOverride != null
 
     val enabledSizes: List<Int>
         get() = listOf(
-            YEAR_SIZE,
-            MONTH_SIZE
+            YEAR_SIZE, MONTH_SIZE
         ).filter { enabledFor(it) }
 
     fun enabledFor(size: Int): Boolean {
@@ -47,8 +45,7 @@ internal object ThumbnailConfig {
             else -> return false
         }
 
-        return benchmarkOverride
-            ?: (USE_RAW_THUMBNAILS && configured)
+        return benchmarkOverride ?: (USE_RAW_THUMBNAILS && configured)
     }
 
     fun maxItems(size: Int): Int = when (size) {
@@ -60,23 +57,17 @@ internal object ThumbnailConfig {
     fun rawSizeFor(
         isDense: Boolean,
         isMicroCell: Boolean,
-        decodePx: Int
     ): Int? {
         val size = when {
             isMicroCell -> YEAR_SIZE
             isDense -> MONTH_SIZE
             else -> return null
         }
-
-        if (!enabledFor(size)) return null
-        if (decodePx > size) return null
-
-        return size
+        return size.takeIf { enabledFor(it) }
     }
 
     fun configure(
-        viewMode: GalleryViewMode?,
-        rawOverride: Boolean?
+        viewMode: GalleryViewMode?, rawOverride: Boolean?
     ) {
         initialViewMode = viewMode
         benchmarkOverride = rawOverride
