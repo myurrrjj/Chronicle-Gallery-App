@@ -38,7 +38,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -46,12 +45,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.myurrrjj.chronicle.R
 import com.myurrrjj.chronicle.core.presentation.components.bouncyClick
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.presentation.gallery.components.subtitles.SubtitleOverlay
 import com.myurrrjj.chronicle.presentation.gallery.components.subtitles.rememberSubtitleState
 import com.myurrrjj.chronicle.presentation.gallery.screens.VideoPlayerOverlay
-import com.myurrrjj.chronicle.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -262,20 +261,7 @@ fun CustomVideoPlayer(
     var subtitlePosition by remember {
         mutableFloatStateOf(.85f)
     }
-    LaunchedEffect(isCurrentPage, media, autoPlay) {
-        if (isCurrentPage) {
-            val mediaItem = MediaItem.fromUri(media.uriString)
-            exoPlayer.setMediaItem(mediaItem)
-            exoPlayer.prepare()
-            if (autoPlay) {
-                exoPlayer.play()
-            }
-        } else {
-            if (exoPlayer.isPlaying) {
-                exoPlayer.pause()
-            }
-        }
-    }
+
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->

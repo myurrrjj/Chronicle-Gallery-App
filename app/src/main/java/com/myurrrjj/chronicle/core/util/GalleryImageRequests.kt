@@ -69,7 +69,7 @@ internal object GalleryImageRequests {
                 media = media,
                 size = ThumbnailSizes.MAX_EDGE,
                 placeholderKey = cachedKey,
-                crossfade = false
+                crossfade = true
             )
         }
 
@@ -78,6 +78,6 @@ internal object GalleryImageRequests {
                 ThumbnailSizes.fullCacheKey(
                     media.uriString, media.thumbnailCacheKey
                 )
-            ).placeholderMemoryCacheKey(cachedKey).crossfade(false).build()
+            ).placeholderMemoryCacheKey(cachedKey).crossfade(true).build()
     }
 }

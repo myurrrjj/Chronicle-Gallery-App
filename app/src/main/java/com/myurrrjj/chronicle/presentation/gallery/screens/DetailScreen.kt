@@ -105,10 +105,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import coil.compose.AsyncImage
 import coil.imageLoader
 import com.myurrrjj.chronicle.core.util.GalleryImageRequests
+import com.myurrrjj.chronicle.core.util.VideoCheckpointStore
 import com.myurrrjj.chronicle.presentation.gallery.GalleryViewModel
 import com.myurrrjj.chronicle.presentation.gallery.components.ControlPosition
 import com.myurrrjj.chronicle.presentation.gallery.components.CustomVideoPlayer
@@ -123,7 +127,6 @@ import com.myurrrjj.chronicle.presentation.gallery.components.ZoomableImage
 import com.myurrrjj.chronicle.presentation.gallery.components.disableTrackType
 import com.myurrrjj.chronicle.presentation.gallery.components.findActivity
 import com.myurrrjj.chronicle.presentation.gallery.components.formatVideoTime
-import com.myurrrjj.chronicle.presentation.gallery.components.rememberTransitionImagePainter
 import com.myurrrjj.chronicle.presentation.gallery.components.rememberVideoPlayerState
 import com.myurrrjj.chronicle.presentation.gallery.components.selectTrack
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
@@ -162,6 +165,9 @@ fun DetailScreen(
         mutableStateOf(VideoResizeMode.FIT)
     }
     val context = LocalContext.current
+    val checkpointStore = remember(context) {
+        VideoCheckpointStore(context)
+    }
     val scopeIds = state.interactionState.detailScopeIds
 
     val pagerMedia = remember(
@@ -292,9 +298,7 @@ fun DetailScreen(
             val allowPreviewUpgrade =
                 !isTransitionRunning && !sharedTransitionScope.isTransitionActive && animatedVisibilityScope.transition.currentState == EnterExitState.Visible && animatedVisibilityScope.transition.targetState == EnterExitState.Visible
 
-            val transitionPainter = rememberTransitionImagePainter(
-                request = imageRequest, allowUpgrade = allowPreviewUpgrade
-            )
+
             val transitionKey = if (isCurrentPage) {
                 "media_${media.id}"
             } else {
@@ -328,7 +332,46 @@ fun DetailScreen(
                                 isFirstFrameRendered = videoState.value.isFirstFrameRendered
                             }
                             DisposableEffect(exoplayer) {
-                                onDispose { exoplayer.release() }
+
+                                fun saveCheckpoint() {
+                                    if (exoplayer.playbackState == Player.STATE_ENDED) {
+                                        checkpointStore.clear(media)
+                                    } else {
+                                        checkpointStore.save(
+                                            media = media,
+                                            positionMs = exoplayer.currentPosition,
+                                            durationMs = exoplayer.duration
+                                        )
+                                    }
+                                }
+
+                                val listener = object : Player.Listener {
+                                    override fun onPlayWhenReadyChanged(
+                                        playWhenReady: Boolean, reason: Int
+                                    ) {
+                                        if (!playWhenReady) {
+                                            saveCheckpoint()
+                                        }
+                                    }
+
+                                    override fun onPlaybackStateChanged(state: Int) {
+                                        if (state == Player.STATE_ENDED) {
+                                            checkpointStore.clear(media)
+                                        }
+                                    }
+                                }
+                                exoplayer.addListener(listener)
+                                exoplayer.setMediaItem(
+                                    MediaItem.fromUri(media.uriString),
+                                    checkpointStore.restore(media)
+                                )
+                                exoplayer.prepare()
+                                exoplayer.playWhenReady = configState.autoPlayVideo
+                                onDispose {
+                                    saveCheckpoint()
+                                    exoplayer.removeListener(listener)
+                                    exoplayer.release()
+                                }
                             }
                             CustomVideoPlayer(
                                 media = media,
@@ -367,8 +410,8 @@ fun DetailScreen(
                                 1f
                             }, animationSpec = tween(180), label = "thumbnail_crossfade"
                         )
-                        Image(
-                            painter = transitionPainter,
+                        AsyncImage(
+                            model = imageRequest,
                             contentDescription = media.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -405,8 +448,8 @@ fun DetailScreen(
                                 }
                             }, contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = transitionPainter,
+                        AsyncImage(
+                            model = imageRequest,
                             contentDescription = media.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
