@@ -49,6 +49,7 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun UniversalMediaGrid(
@@ -95,28 +96,32 @@ fun UniversalMediaGrid(
     val upgradeIds = remember(gridState, currentViewMode) {
         mutableStateOf<Set<Long>>(emptySet())
     }
+
+    val openMedia = remember(onMediaClick, upgradeIds) {
+        { mediaId: Long ->
+            upgradeIds.value = emptySet()
+            onMediaClick(mediaId)
+        }
+    }
+
     LaunchedEffect(
-        gridState,
-        currentViewMode,
-        tabAnimatedVisibilityScope,
-        albumAnimatedVisibilityScope
+        gridState, currentViewMode, tabAnimatedVisibilityScope, albumAnimatedVisibilityScope
     ) {
         if (!isDense) {
             return@LaunchedEffect
         }
         snapshotFlow {
-            if (gridState.isScrollInProgress || sharedTransitionScope.isTransitionActive || tabAnimatedVisibilityScope.transition.targetState != EnterExitState.Visible || albumAnimatedVisibilityScope.transition.targetState != EnterExitState.Visible) {
+            if (gridState.isScrollInProgress || sharedTransitionScope.isTransitionActive || tabAnimatedVisibilityScope.transition.currentState != EnterExitState.Visible || tabAnimatedVisibilityScope.transition.targetState != EnterExitState.Visible || albumAnimatedVisibilityScope.transition.currentState != EnterExitState.Visible || albumAnimatedVisibilityScope.transition.targetState != EnterExitState.Visible) {
                 emptySet()
             } else {
-                gridState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long }
-                    .toSet()
+                gridState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long }.toSet()
             }
         }.collectLatest { visibleIds ->
-            upgradeIds.value.intersect(visibleIds)
+            upgradeIds.value = upgradeIds.value.intersect(visibleIds)
             if (visibleIds.isEmpty()) {
                 return@collectLatest
             }
-            delay(200L)
+            delay(150L.milliseconds)
             upgradeIds.value = visibleIds
         }
     }
@@ -251,7 +256,7 @@ fun UniversalMediaGrid(
                         ),
                         isAlbumCoverTarget = isAlbumCoverTarget,
                         isSharedTarget = isSharedTarget,
-                        onMediaClick = onMediaClick,
+                        onMediaClick = openMedia,
                         onToggleSelection = onToggleSelection,
                         upgradeAllowed = upgradeAllowed
                     )

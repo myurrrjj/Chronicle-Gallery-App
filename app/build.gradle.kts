@@ -70,8 +70,8 @@ android {
         create("buildPhase") {
             initWith(getByName("release"))
 
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             applicationIdSuffix = ".testRelease"
             matchingFallbacks += listOf("release")
             isDebuggable = false
@@ -124,6 +124,7 @@ baselineProfile {
 }
 
 dependencies {
+    implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.foundation.layout)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

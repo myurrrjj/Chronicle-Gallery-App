@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -19,6 +20,7 @@ import androidx.compose.animation.shrinkOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -91,6 +93,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -102,7 +107,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
-import coil.compose.AsyncImage
 import coil.imageLoader
 import com.myurrrjj.chronicle.core.util.GalleryImageRequests
 import com.myurrrjj.chronicle.presentation.gallery.GalleryViewModel
@@ -119,6 +123,7 @@ import com.myurrrjj.chronicle.presentation.gallery.components.ZoomableImage
 import com.myurrrjj.chronicle.presentation.gallery.components.disableTrackType
 import com.myurrrjj.chronicle.presentation.gallery.components.findActivity
 import com.myurrrjj.chronicle.presentation.gallery.components.formatVideoTime
+import com.myurrrjj.chronicle.presentation.gallery.components.rememberTransitionImagePainter
 import com.myurrrjj.chronicle.presentation.gallery.components.rememberVideoPlayerState
 import com.myurrrjj.chronicle.presentation.gallery.components.selectTrack
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
@@ -284,8 +289,17 @@ fun DetailScreen(
 
             val isCurrentPage = pagerState.currentPage == page
             val isTransitionRunning = animatedVisibilityScope.transition.isRunning
-            val transitionKey = if (isCurrentPage) "media_${media.id}" else "{ghost_key}"
+            val allowPreviewUpgrade =
+                !isTransitionRunning && !sharedTransitionScope.isTransitionActive && animatedVisibilityScope.transition.currentState == EnterExitState.Visible && animatedVisibilityScope.transition.targetState == EnterExitState.Visible
 
+            val transitionPainter = rememberTransitionImagePainter(
+                request = imageRequest, allowUpgrade = allowPreviewUpgrade
+            )
+            val transitionKey = if (isCurrentPage) {
+                "media_${media.id}"
+            } else {
+                "detail_inactive_${media.id}"
+            }
             if (media.isVideo) {
 //                val exoPlayer = remember { ExoPlayer.Builder(context).build() }
 //                val videoState = rememberVideoPlayerState(player = exoPlayer)
@@ -298,11 +312,15 @@ fun DetailScreen(
                     Box(
                         modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
                     ) {
+                        val showPlayer = isCurrentPage && allowPreviewUpgrade
+                        var isFirstFrameRendered by remember(media.id, showPlayer) {
+                            mutableStateOf(
+                                false
+                            )
+                        }
 
-                        var isFirstFrameRendered by remember(media.id) { mutableStateOf(false) }
 
-
-                        if (isCurrentPage && !isTransitionRunning) {
+                        if (showPlayer) {
                             val exoplayer =
                                 remember(media.id) { ExoPlayer.Builder(context).build() }
                             val videoState = rememberVideoPlayerState(player = exoplayer)
@@ -343,12 +361,14 @@ fun DetailScreen(
                             )
                         }
                         val imageAlpha by animateFloatAsState(
-                            targetValue = if (isFirstFrameRendered) 0f else 1f,
-                            animationSpec = tween(500),
-                            label = "thumbnail_crossfade"
+                            targetValue = if (showPlayer && isFirstFrameRendered) {
+                                0f
+                            } else {
+                                1f
+                            }, animationSpec = tween(180), label = "thumbnail_crossfade"
                         )
-                        AsyncImage(
-                            model = imageRequest,
+                        Image(
+                            painter = transitionPainter,
                             contentDescription = media.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -359,19 +379,34 @@ fun DetailScreen(
                                     animatedVisibilityScope = animatedVisibilityScope,
                                     renderInOverlayDuringTransition = true
                                 )
-                                .graphicsLayer { alpha = imageAlpha })
+                                .graphicsLayer {
+                                    alpha = if (showPlayer) imageAlpha else 1f
+                                })
                     }
                 }
             } else {
+                val showZoomViewer = allowPreviewUpgrade && page == pagerState.settledPage
+                var zoomImageReady by remember(
+                    media.uriString, showZoomViewer
+                ) {
+                    mutableStateOf(false)
+                }
                 with(sharedTransitionScope) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .onSizeChanged { photoBoxSize = it },
-                        contentAlignment = Alignment.Center
+                            .onSizeChanged { photoBoxSize = it }
+                            .semantics {
+                                testTagsAsResourceId = true
+                                testTag = if (showZoomViewer && zoomImageReady) {
+                                    "gallery_detail_ready"
+                                } else {
+                                    "gallery_detail_loading"
+                                }
+                            }, contentAlignment = Alignment.Center
                     ) {
-                        AsyncImage(
-                            model = imageRequest,
+                        Image(
+                            painter = transitionPainter,
                             contentDescription = media.name,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -382,9 +417,14 @@ fun DetailScreen(
                                     animatedVisibilityScope = animatedVisibilityScope,
                                     renderInOverlayDuringTransition = true
                                 )
-                        )
-                        if (!isTransitionRunning) {
+                                .graphicsLayer {
+                                    alpha = if (showZoomViewer && zoomImageReady) 0f else 1f
+                                })
+                        if (showZoomViewer) {
                             ZoomableImage(
+                                onImageReady = {
+                                    zoomImageReady = true
+                                },
                                 onNavigateBack = onNavigateBack,
                                 uriString = media.uriString,
                                 contentDescription = media.name,
@@ -781,9 +821,7 @@ fun VideoPlayerOverlay(
                                                         selected = index == state.selectedSubtitleTrack,
                                                         onClick = {
                                                             selectTrack(
-                                                                player,
-                                                                C.TRACK_TYPE_TEXT,
-                                                                index
+                                                                player, C.TRACK_TYPE_TEXT, index
                                                             )
                                                         })
                                                 }
@@ -809,9 +847,7 @@ fun VideoPlayerOverlay(
                                                         selected = index == state.selectedAudioTrack,
                                                         onClick = {
                                                             selectTrack(
-                                                                player,
-                                                                C.TRACK_TYPE_AUDIO,
-                                                                index
+                                                                player, C.TRACK_TYPE_AUDIO, index
                                                             )
                                                         })
                                                 }
@@ -827,14 +863,7 @@ fun VideoPlayerOverlay(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         val speeds = listOf(
-                                            0.25f,
-                                            0.5f,
-                                            0.75f,
-                                            1.0f,
-                                            1.25f,
-                                            1.5f,
-                                            2.0f,
-                                            2.5f
+                                            0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f
                                         )
                                         Row(
                                             modifier = Modifier

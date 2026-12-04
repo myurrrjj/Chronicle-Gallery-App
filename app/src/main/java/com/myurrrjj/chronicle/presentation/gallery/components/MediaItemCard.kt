@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.core.util.ThumbnailSizes
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 
@@ -98,7 +100,7 @@ fun MediaItemCard(
         isDense = isDense,
         isMicroCell = isMicroCell,
         upgradeAllowed = upgradeAllowed,
-        filterQuality = if (isMicroCell && !isSharedTarget) {
+        filterQuality = if (isMicroCell) {
             FilterQuality.None
         } else {
             FilterQuality.Low
@@ -154,6 +156,13 @@ fun MediaItemCard(
                     } else {
                         Modifier
                     })
+                .then(
+                    if (ThumbnailConfig.isBenchmarkComparison && !media.isVideo) {
+                        Modifier.testTag("gallery_photo")
+                    } else {
+                        Modifier
+                    }
+                )
                 .combinedClickable(
                     interactionSource = null,
                     indication = indication,
@@ -161,37 +170,49 @@ fun MediaItemCard(
                     onLongClick = longClickHandler
                 )
 
-        if (isMicroCell && !media.isVideo && !selectionMode && !isSharedTarget && !isAlbumCoverTarget) {
+        var sharedImageModifier: Modifier = Modifier
+
+        if (isSharedTarget) {
+            sharedImageModifier = sharedImageModifier.sharedElement(
+                sharedContentState = rememberSharedContentState(
+                    key = "media_$mediaId"
+                ),
+                animatedVisibilityScope = tabAnimatedVisibilityScope,
+                renderInOverlayDuringTransition = true,
+                clipInOverlayDuringTransition = OverlayClip(
+                    if (isMicroCell) RoundedCornerShape(2.dp)
+                    else CardCornerShape
+                )
+            )
+        }
+
+        if (isAlbumCoverTarget) {
+            sharedImageModifier = sharedImageModifier.sharedElement(
+                sharedContentState = rememberSharedContentState(
+                    key = "media_local_$mediaId"
+                ),
+                animatedVisibilityScope = albumAnimatedVisibilityScope,
+                renderInOverlayDuringTransition = true,
+                clipInOverlayDuringTransition = OverlayClip(
+                    AlbumOverlayShape
+                )
+            )
+        }
+
+        if (isMicroCell && !media.isVideo && !selectionMode) {
             Image(
                 painter = painter,
                 contentDescription = media.name,
                 contentScale = ContentScale.Crop,
-                modifier = cellModifier
+                modifier = cellModifier.then(sharedImageModifier)
             )
             return@with
         }
 
         Box(modifier = cellModifier) {
-            var imageModifier: Modifier = Modifier.fillMaxSize()
-            if (isSharedTarget) {
-                imageModifier = imageModifier.sharedElement(
-                    sharedContentState = rememberSharedContentState(key = "media_$mediaId"),
-                    animatedVisibilityScope = tabAnimatedVisibilityScope,
-                    renderInOverlayDuringTransition = true,
-                    clipInOverlayDuringTransition = OverlayClip(
-                        if (isMicroCell) RoundedCornerShape(2.dp) else CardCornerShape
-                    )
-                )
-            }
-
-            if (isAlbumCoverTarget) {
-                imageModifier = imageModifier.sharedElement(
-                    sharedContentState = rememberSharedContentState(key = "media_local_$mediaId"),
-                    animatedVisibilityScope = albumAnimatedVisibilityScope,
-                    renderInOverlayDuringTransition = true,
-                    clipInOverlayDuringTransition = OverlayClip(AlbumOverlayShape)
-                )
-            }
+            var imageModifier = Modifier
+                .fillMaxSize()
+                .then(sharedImageModifier)
 
             if (media.isVideo && !isMicroCell) {
                 imageModifier = imageModifier.drawWithCache {
@@ -216,8 +237,7 @@ fun MediaItemCard(
 
             if (media.isVideo) {
                 MediaVideoOverlay(
-                    duration = media.duration,
-                    isMicroCell = isMicroCell
+                    duration = media.duration, isMicroCell = isMicroCell
                 )
             }
 
