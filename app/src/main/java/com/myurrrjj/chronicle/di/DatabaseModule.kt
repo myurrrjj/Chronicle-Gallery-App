@@ -7,6 +7,7 @@ import com.myurrrjj.chronicle.data.local.dao.FavouriteDao
 import com.myurrrjj.chronicle.data.local.dao.LocationDao
 //import com.myurrrjj.chronicle.data.local.dao.LocationDao
 import com.myurrrjj.chronicle.data.local.dao.SearchDao
+import com.myurrrjj.chronicle.data.local.dao.SemanticDao
 //import com.example.jetpackcomposegalleryapp.data.local.dao.MediaDao
 import dagger.Module
 import dagger.Provides
@@ -48,5 +49,11 @@ object DatabaseModule {
     @Singleton
     fun provideLocationDao(database: GalleryDatabase): LocationDao {
         return database.locationDao
+    }
+
+    @Provides
+    @Singleton
+    fun provideSemanticDao(database: GalleryDatabase): SemanticDao {
+        return database.semanticDao
     }
 }

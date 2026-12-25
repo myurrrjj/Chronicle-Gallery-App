@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import com.myurrrjj.chronicle.core.util.hasFullMediaAccess
 import com.myurrrjj.chronicle.core.util.readMediaStoreStamp
 import com.myurrrjj.chronicle.core.work.BackgroundTaskRegistry
+import com.myurrrjj.chronicle.data.local.dao.FaceDao
 import com.myurrrjj.chronicle.domain.repository.MediaRepository
 import com.myurrrjj.chronicle.domain.repository.SEARCH_INDEX_FORMAT_VERSION
 import com.myurrrjj.chronicle.domain.repository.SearchRepository
@@ -29,6 +30,7 @@ class SearchSyncRunner @Inject constructor(
     @ApplicationContext private val context: Context,
     private val mediaRepository: MediaRepository,
     private val searchRepository: SearchRepository,
+    private val faceDao: FaceDao,
     private val registry: BackgroundTaskRegistry
 ) {
     private val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -76,15 +78,17 @@ class SearchSyncRunner @Inject constructor(
                 return RunnerOutcome.RETRY
             }
             registry.updateSearchStatus(
-                isRunning = false,
-                error = "Couldn't update the search index."
+                isRunning = false, error = "Couldn't update the search index."
             )
             return RunnerOutcome.FAILURE
         }
     }
 
-    private fun createCheckpoint(favouriteIds: Set<Long>): String? {
+    private suspend fun createCheckpoint(favouriteIds: Set<Long>): String? {
         val volumes = readMediaStoreStamp(context) ?: return null
+        val namedClusters = faceDao.getNamedClusterStamps()
+        val faceCount = faceDao.getFaceCount()
+
         val data = JSONArray().apply {
             put(SEARCH_INDEX_FORMAT_VERSION)
             put(ZoneId.systemDefault().id)
@@ -93,6 +97,13 @@ class SearchSyncRunner @Inject constructor(
                 put(JSONArray().put(volume.volume).put(volume.version).put(volume.generation))
             }
             put(JSONArray(favouriteIds.sorted()))
+            put(faceCount)
+            namedClusters.forEach { cluster ->
+                put(
+                    JSONArray().put(cluster.clusterId).put(cluster.personLabel)
+                        .put(cluster.lastUpdatedAt)
+                )
+            }
         }
 
         val hash =

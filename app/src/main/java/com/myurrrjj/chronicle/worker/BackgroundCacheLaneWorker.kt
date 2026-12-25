@@ -1,6 +1,5 @@
 package com.myurrrjj.chronicle.worker
 
-import LocationSyncRunner
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -12,6 +11,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.myurrrjj.chronicle.R
+import com.myurrrjj.chronicle.core.work.runner.LocationSyncRunner
 import com.myurrrjj.chronicle.core.work.runner.RunnerOutcome
 import com.myurrrjj.chronicle.core.work.runner.ThumbnailWarmupRunner
 import dagger.assisted.Assisted

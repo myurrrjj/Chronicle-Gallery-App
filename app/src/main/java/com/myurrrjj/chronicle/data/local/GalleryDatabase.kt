@@ -9,6 +9,7 @@ import com.myurrrjj.chronicle.data.local.dao.FaceDao
 import com.myurrrjj.chronicle.data.local.dao.FavouriteDao
 import com.myurrrjj.chronicle.data.local.dao.LocationDao
 import com.myurrrjj.chronicle.data.local.dao.SearchDao
+import com.myurrrjj.chronicle.data.local.dao.SemanticDao
 import com.myurrrjj.chronicle.data.local.entity.FaceClusterEntity
 import com.myurrrjj.chronicle.data.local.entity.FaceEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.FavouriteMediaEntity
@@ -18,6 +19,8 @@ import com.myurrrjj.chronicle.data.local.entity.MediaProcessingStatusEntity
 import com.myurrrjj.chronicle.data.local.entity.PlaceCacheEntity
 import com.myurrrjj.chronicle.data.local.entity.SearchIndexEntity
 import com.myurrrjj.chronicle.data.local.entity.SearchIndexFingerprintEntity
+import com.myurrrjj.chronicle.data.local.entity.SemanticEmbeddingEntity
+import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
 
 @Database(
     entities = [
@@ -29,15 +32,19 @@ import com.myurrrjj.chronicle.data.local.entity.SearchIndexFingerprintEntity
         SearchIndexEntity::class,
         MediaLocationEntity::class,
         PlaceCacheEntity::class,
-        SearchIndexFingerprintEntity::class
+        SearchIndexFingerprintEntity::class,
+        SemanticEmbeddingEntity::class,
+        SemanticProcessingStatusEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
-        AutoMigration(from = 8, to = 9)
+        AutoMigration(from = 8, to = 9),
+        AutoMigration(9, 10)
+
     ]
 )
 abstract class GalleryDatabase : RoomDatabase() {
@@ -45,6 +52,7 @@ abstract class GalleryDatabase : RoomDatabase() {
     abstract val faceDao: FaceDao
     abstract val searchDao: SearchDao
     abstract val locationDao: LocationDao
+    abstract val semanticDao: SemanticDao
 
     companion object {
         @Volatile

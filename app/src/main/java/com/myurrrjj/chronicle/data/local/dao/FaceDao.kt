@@ -10,6 +10,8 @@ import com.myurrrjj.chronicle.data.local.entity.FaceEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.MediaPersonEntity
 import com.myurrrjj.chronicle.data.local.entity.MediaProcessingStatusEntity
 import com.myurrrjj.chronicle.data.local.projection.MediaFaceRow
+import com.myurrrjj.chronicle.data.local.projection.MediaPersonLabelRow
+import com.myurrrjj.chronicle.data.local.projection.NamedClusterStamp
 import com.myurrrjj.chronicle.data.local.projection.PersonClusterSummary
 import kotlinx.coroutines.flow.Flow
 
@@ -238,4 +240,57 @@ interface FaceDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM media_processing_status WHERE mediaId = :mediaId)")
     suspend fun isMediaProcessed(mediaId: Long): Boolean
+
+    @Query(
+        """
+        SELECT DISTINCT e.mediaId AS mediaId, fc.personLabel AS personLabel
+        FROM media_person mp
+        JOIN face_embeddings e ON mp.embeddingId = e.embeddingId
+        JOIN face_clusters fc ON mp.clusterId = fc.clusterId
+        WHERE TRIM(fc.personLabel) != ''
+        """
+    )
+    suspend fun getAllMediaPersonLabels(): List<MediaPersonLabelRow>
+
+    @Query(
+        """
+        SELECT clusterId, personLabel, lastUpdatedAt
+        FROM face_clusters
+        WHERE TRIM(personLabel) != ''
+        ORDER BY clusterId ASC
+        """
+    )
+    suspend fun getNamedClusterStamps(): List<NamedClusterStamp>
+
+    @Query(
+        """
+        SELECT DISTINCT e.mediaId
+        FROM media_person mp
+        JOIN face_embeddings e ON mp.embeddingId = e.embeddingId
+        WHERE mp.clusterId IN (:clusterIds)
+        """
+    )
+    suspend fun getMediaIdsForAnyCluster(clusterIds: List<Long>): List<Long>
+
+    @Query(
+        """
+        SELECT e.mediaId
+        FROM face_embeddings e
+        LEFT JOIN media_person mp ON mp.embeddingId = e.embeddingId
+        WHERE e.mediaId IN (:candidateMediaIds)
+        GROUP BY e.mediaId
+        HAVING SUM(
+            CASE
+                WHEN mp.clusterId IS NULL OR mp.clusterId NOT IN (:allowedClusterIds) THEN 1
+                ELSE 0
+            END
+        ) = 0
+        AND COUNT(DISTINCT mp.clusterId) = :expectedClusterCount
+        """
+    )
+    suspend fun filterExclusiveMediaIds(
+        candidateMediaIds: List<Long>,
+        allowedClusterIds: List<Long>,
+        expectedClusterCount: Int
+    ): List<Long>
 }

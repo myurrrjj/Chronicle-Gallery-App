@@ -3,15 +3,24 @@ package com.myurrrjj.chronicle.presentation.search
 import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
+import com.myurrrjj.chronicle.core.search.PeopleQueryParser
 import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.domain.model.MediaAsset
+import com.myurrrjj.chronicle.domain.model.PersonCluster
+import com.myurrrjj.chronicle.domain.repository.FaceRepository
+import com.myurrrjj.chronicle.domain.repository.PeopleSearchRequest
 import com.myurrrjj.chronicle.domain.repository.SearchRepository
 import com.myurrrjj.chronicle.domain.usecase.GroupMediaUseCase
 import com.myurrrjj.chronicle.presentation.search.contract.SearchEffect
 import com.myurrrjj.chronicle.presentation.search.contract.SearchEvent
 import com.myurrrjj.chronicle.presentation.search.contract.SearchState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,27 +40,43 @@ import javax.inject.Inject
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
+    private val faceRepository: FaceRepository,
     private val groupMediaUseCase: GroupMediaUseCase,
     private val workOrchestrator: GalleryWorkOrchestrator
 ) : BaseViewModel<SearchEvent, SearchState, SearchEffect>() {
 
     private val searchQueryFlow = MutableStateFlow("")
     private val mediaFlow = MutableStateFlow<List<MediaAsset>>(emptyList())
+    private val namedClustersFlow = MutableStateFlow<List<PersonCluster>>(emptyList())
+    private val selectedClusterIdsFlow = MutableStateFlow<Set<Long>>(emptySet())
+    private val exclusiveOnlyFlow = MutableStateFlow(false)
+    private val disambiguationsFlow = MutableStateFlow<Map<String, Long>>(emptyMap())
+
+    private data class SearchInput(
+        val query: String,
+        val selectedClusterIds: Set<Long>,
+        val exclusiveOnly: Boolean,
+        val disambiguations: Map<String, Long>,
+        val clusters: List<PersonCluster>
+    )
 
     private data class SearchMatch(
-        val query: String, val ids: Set<Long>
+        val input: SearchInput, val ids: Set<Long>
     )
 
     private data class ResolvedSearch(
-        val query: String, val sourceMedia: List<MediaAsset>, val media: List<MediaAsset>
+        val input: SearchInput, val sourceMedia: List<MediaAsset>, val media: List<MediaAsset>
     )
 
     init {
+        observeNamedPeople()
+        observeFaceIndexingPending()
         observeSearchExecution()
         observeIndexingStatus()
     }
 
     override fun createInitialState(): SearchState = SearchState()
+
     fun updateMedia(media: List<MediaAsset>) {
         mediaFlow.value = media
     }
@@ -69,12 +94,64 @@ class SearchViewModel @Inject constructor(
 
             SearchEvent.ClearSearch -> {
                 searchQueryFlow.value = ""
+                selectedClusterIdsFlow.value = emptySet()
+                exclusiveOnlyFlow.value = false
+                disambiguationsFlow.value = emptyMap()
                 setState {
                     copy(
                         query = "",
+                        selectedClusterIds = persistentSetOf(),
+                        exclusiveOnly = false,
+                        isExclusiveActive = false,
+                        hasActivePeopleFilter = false,
+                        ambiguousMatches = persistentListOf(),
+                        disambiguations = persistentMapOf(),
                         groupedResults = persistentMapOf(),
                         isSearching = false,
                         searchError = null
+                    )
+                }
+            }
+
+            is SearchEvent.TogglePersonChip -> {
+                val updated = selectedClusterIdsFlow.value.toMutableSet().apply {
+                    if (!add(event.clusterId)) remove(event.clusterId)
+                }
+                selectedClusterIdsFlow.value = updated
+                if (updated.isEmpty() && searchQueryFlow.value.isBlank()) {
+                    exclusiveOnlyFlow.value = false
+                }
+                setState {
+                    copy(
+                        selectedClusterIds = updated.toImmutableSet(),
+                        exclusiveOnly = exclusiveOnlyFlow.value,
+                        searchError = null
+                    )
+                }
+            }
+
+            SearchEvent.ToggleExclusiveOnly -> {
+                val next = !exclusiveOnlyFlow.value
+                exclusiveOnlyFlow.value = next
+                setState {
+                    copy(
+                        exclusiveOnly = next, searchError = null
+                    )
+                }
+            }
+
+            is SearchEvent.SelectDisambiguation -> {
+                val updated = disambiguationsFlow.value.toMutableMap().apply {
+                    if (event.clusterId == null) {
+                        remove(event.normalizedName)
+                    } else {
+                        put(event.normalizedName, event.clusterId)
+                    }
+                }
+                disambiguationsFlow.value = updated
+                setState {
+                    copy(
+                        disambiguations = updated.toImmutableMap(), searchError = null
                     )
                 }
             }
@@ -101,23 +178,77 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    private fun observeNamedPeople() {
+        viewModelScope.launch {
+            faceRepository.getAllClusters().collect { allClusters ->
+                val named = allClusters.filter { it.name.isNotBlank() && it.mediaCount > 0 }
+                    .sortedByDescending { it.mediaCount }
+                namedClustersFlow.value = named
+
+                val validIds = named.mapTo(hashSetOf()) { it.id }
+                val prunedSelected =
+                    selectedClusterIdsFlow.value.filterTo(linkedSetOf()) { it in validIds }
+                if (prunedSelected != selectedClusterIdsFlow.value) {
+                    selectedClusterIdsFlow.value = prunedSelected
+                }
+
+                setState {
+                    copy(
+                        namedPeople = named.toImmutableList(),
+                        selectedClusterIds = prunedSelected.toImmutableSet()
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeFaceIndexingPending() {
+        viewModelScope.launch {
+            workOrchestrator.faceProgress.collect { progress ->
+                val pending = (progress.total - progress.processed).coerceAtLeast(0)
+                setState {
+                    copy(unindexedPhotoCount = pending)
+                }
+            }
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeSearchExecution() {
         viewModelScope.launch {
 
-            val matchedIds: Flow<SearchMatch?> = combine(
+            val searchInputFlow = combine(
                 searchQueryFlow,
-                searchRepository.observeIndexChanges()
-            ) { query, _ ->
-                query
-            }.transformLatest { query ->
+                selectedClusterIdsFlow,
+                exclusiveOnlyFlow,
+                disambiguationsFlow,
+                namedClustersFlow
+            ) { query, selectedIds, exclusiveOnly, disambiguations, clusters ->
+                SearchInput(
+                    query = query,
+                    selectedClusterIds = selectedIds,
+                    exclusiveOnly = exclusiveOnly,
+                    disambiguations = disambiguations,
+                    clusters = clusters
+                )
+            }
+
+            val matchedIds: Flow<SearchMatch?> = combine(
+                searchInputFlow, searchRepository.observeIndexChanges()
+            ) { input, _ ->
+                input
+            }.transformLatest { input ->
 
                 emit(null)
 
-                if (query.isBlank()) {
+                val hasNoInput = input.query.isBlank() && input.selectedClusterIds.isEmpty()
+                if (hasNoInput) {
                     setState {
                         copy(
                             groupedResults = persistentMapOf(),
+                            ambiguousMatches = persistentListOf(),
+                            hasActivePeopleFilter = false,
+                            isExclusiveActive = false,
                             isSearching = false,
                             searchError = null
                         )
@@ -125,21 +256,58 @@ class SearchViewModel @Inject constructor(
                     return@transformLatest
                 }
 
-                delay(300L)
+                if (input.query.isNotBlank()) {
+                    delay(250L)
+                }
+
+                val parsed = PeopleQueryParser.parse(
+                    rawQuery = input.query,
+                    clusters = input.clusters,
+                    disambiguations = input.disambiguations
+                )
+
+                val mergedRequiredGroups = buildList {
+                    for (chipId in input.selectedClusterIds) {
+                        add(setOf(chipId))
+                    }
+                    for (group in parsed.requiredGroups) {
+                        val alreadyCovered =
+                            group.size == 1 && group.first() in input.selectedClusterIds
+                        if (!alreadyCovered) {
+                            add(group)
+                        }
+                    }
+                }
+
+                val effectiveExclusive =
+                    (parsed.exclusive || input.exclusiveOnly) && mergedRequiredGroups.isNotEmpty()
+
+                val isSoftCommon =
+                    parsed.isSoftCommonWordMatch && input.selectedClusterIds.isEmpty() && !input.exclusiveOnly
+
+                val request = PeopleSearchRequest(
+                    rawQuery = input.query,
+                    residualText = parsed.residualText,
+                    requiredGroups = mergedRequiredGroups,
+                    excludedClusterIds = parsed.excludedClusterIds,
+                    exclusive = effectiveExclusive,
+                    isSoftCommonWordMatch = isSoftCommon
+                )
 
                 setState {
                     copy(
                         isSearching = true,
-                        searchError = null
+                        searchError = null,
+                        hasActivePeopleFilter = request.hasPeopleFilter,
+                        isExclusiveActive = effectiveExclusive,
+                        ambiguousMatches = parsed.ambiguousMatches.toImmutableList()
                     )
                 }
 
                 try {
-                    val ids = searchRepository
-                        .searchMediaIds(query)
-                        .toSet()
+                    val ids = searchRepository.searchMediaIds(request).toSet()
 
-                    emit(SearchMatch(query, ids))
+                    emit(SearchMatch(input, ids))
 
                 } catch (e: CancellationException) {
                     throw e
@@ -167,21 +335,15 @@ class SearchViewModel @Inject constructor(
                 } else {
                     withContext(Dispatchers.Default) {
                         ResolvedSearch(
-                            query = match.query,
+                            input = match.input,
                             sourceMedia = media,
-                            media = media.filter {
-                                it.id in match.ids
-                            }
-                        )
+                            media = media.filter { it.id in match.ids })
                     }
                 }
             }
 
-            resolvedMedia.combine(
-                uiState
-                    .map { it.currentViewMode }
-                    .distinctUntilChanged()
-            ) { result, viewMode ->
+            resolvedMedia.combine(uiState.map { it.currentViewMode }
+                .distinctUntilChanged()) { result, viewMode ->
                 result to viewMode
             }.collectLatest { (result, viewMode) ->
 
@@ -192,18 +354,13 @@ class SearchViewModel @Inject constructor(
                         groupMediaUseCase(result.media, viewMode)
                     }
 
-                    if (
-                        result.query != searchQueryFlow.value ||
-                        result.sourceMedia !== mediaFlow.value ||
-                        viewMode != uiState.value.currentViewMode
-                    ) {
+                    if (result.input.query != searchQueryFlow.value || result.input.selectedClusterIds != selectedClusterIdsFlow.value || result.input.exclusiveOnly != exclusiveOnlyFlow.value || result.sourceMedia !== mediaFlow.value || viewMode != uiState.value.currentViewMode) {
                         return@collectLatest
                     }
 
                     setState {
                         copy(
-                            groupedResults = grouped,
-                            isSearching = false
+                            groupedResults = grouped, isSearching = false
                         )
                     }
 

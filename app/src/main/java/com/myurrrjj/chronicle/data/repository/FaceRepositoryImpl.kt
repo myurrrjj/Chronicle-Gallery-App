@@ -1,6 +1,7 @@
 package com.myurrrjj.chronicle.data.repository
 
 import android.content.Context
+import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.data.local.dao.FaceDao
 import com.myurrrjj.chronicle.domain.model.PersonCluster
 import com.myurrrjj.chronicle.domain.repository.FaceRepository
@@ -12,25 +13,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
+import javax.inject.Provider
 
 class FaceRepositoryImpl @Inject constructor(
-    private val faceDao: FaceDao, @ApplicationContext private val context: Context
-
+    private val faceDao: FaceDao,
+    @ApplicationContext private val context: Context,
+    private val workOrchestratorProvider: Provider<GalleryWorkOrchestrator>
 ) : FaceRepository {
 
     override fun getAllClusters(): Flow<List<PersonCluster>> {
         return faceDao.observeClusterSummaries().map { summaries ->
             summaries.map { summary ->
-//                val coverEmbedding = faceDao.getCoverEmbeddingForCluster(entity.clusterId)
                 PersonCluster(
                     id = summary.cluster.clusterId,
                     name = summary.cluster.personLabel,
                     coverMediaId = summary.coverMediaId,
                     coverEmbeddingId = summary.cluster.coverEmbeddingId,
                     mediaCount = summary.mediaCount,
-                    coverFaceIndex = summary.coverFaceIndex,
-
-                    )
+                    coverFaceIndex = summary.coverFaceIndex
+                )
             }
         }.flowOn(Dispatchers.IO)
     }
@@ -44,19 +45,20 @@ class FaceRepositoryImpl @Inject constructor(
             PersonCluster(
                 id = entity.clusterId,
                 name = entity.personLabel,
-
                 coverMediaId = coverEmbedding?.mediaId,
                 coverEmbeddingId = coverEmbedding?.embeddingId,
                 mediaCount = mediaCount,
-                coverFaceIndex = coverEmbedding?.faceIndex,
-
-
-                )
+                coverFaceIndex = coverEmbedding?.faceIndex
+            )
         }
 
     override suspend fun updateClusterName(clusterId: Long, name: String) =
         withContext(Dispatchers.IO) {
             faceDao.updateClusterLabel(clusterId = clusterId, newLabel = name)
+            runCatching {
+                workOrchestratorProvider.get().enqueueFastMetadataSync(forceScan = false)
+            }
+            Unit
         }
 
     override suspend fun getMediaIdsForCluster(clusterId: Long): List<Long> =
@@ -66,14 +68,16 @@ class FaceRepositoryImpl @Inject constructor(
 
     override suspend fun deleteCluster(clusterId: Long) = withContext(Dispatchers.IO) {
         faceDao.deleteCluster(clusterId)
+        runCatching {
+            workOrchestratorProvider.get().enqueueFastMetadataSync(forceScan = false)
+        }
+        Unit
     }
 
     override fun observeProcessedCount(): Flow<Int> =
         faceDao.observeProcessedCount().flowOn(Dispatchers.IO)
 
-
     override fun observeFaceCount(): Flow<Int> = faceDao.observeFaceCount().flowOn(Dispatchers.IO)
-
 
     override suspend fun resetFaceIndexing(): Unit = withContext(Dispatchers.IO) {
         faceDao.deleteAllFaceData()
@@ -81,6 +85,8 @@ class FaceRepositoryImpl @Inject constructor(
         cropDir.listFiles()?.forEach { file ->
             runCatching { file.delete() }
         }
-
+        runCatching {
+            workOrchestratorProvider.get().enqueueFastMetadataSync(forceScan = false)
+        }
     }
 }

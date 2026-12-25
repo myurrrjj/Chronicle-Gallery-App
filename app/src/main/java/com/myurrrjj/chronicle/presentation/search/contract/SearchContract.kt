@@ -3,11 +3,16 @@ package com.myurrrjj.chronicle.presentation.search.contract
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewEvent
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewSideEffect
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewState
+import com.myurrrjj.chronicle.core.search.AmbiguousPersonMatch
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.MediaAsset
+import com.myurrrjj.chronicle.domain.model.PersonCluster
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
 
 data class SearchState(
     val query: String = "",
@@ -17,7 +22,15 @@ data class SearchState(
     val currentViewMode: GalleryViewMode = GalleryViewMode.DAY,
     val searchError: String? = null,
     val indexingError: String? = null,
-    val groupedResults: ImmutableMap<String, ImmutableList<MediaAsset>> = persistentMapOf()
+    val groupedResults: ImmutableMap<String, ImmutableList<MediaAsset>> = persistentMapOf(),
+    val namedPeople: ImmutableList<PersonCluster> = persistentListOf(),
+    val selectedClusterIds: ImmutableSet<Long> = persistentSetOf(),
+    val exclusiveOnly: Boolean = false,
+    val isExclusiveActive: Boolean = false,
+    val hasActivePeopleFilter: Boolean = false,
+    val ambiguousMatches: ImmutableList<AmbiguousPersonMatch> = persistentListOf(),
+    val disambiguations: ImmutableMap<String, Long> = persistentMapOf(),
+    val unindexedPhotoCount: Int = 0
 ) : ViewState
 
 sealed class SearchEvent : ViewEvent {
@@ -27,6 +40,10 @@ sealed class SearchEvent : ViewEvent {
     object OnBackClicked : SearchEvent()
     data class ChangeViewMode(val viewMode: GalleryViewMode) : SearchEvent()
     object RetryIndexing : SearchEvent()
+    data class TogglePersonChip(val clusterId: Long) : SearchEvent()
+    object ToggleExclusiveOnly : SearchEvent()
+    data class SelectDisambiguation(val normalizedName: String, val clusterId: Long?) :
+        SearchEvent()
 }
 
 sealed class SearchEffect : ViewSideEffect {
