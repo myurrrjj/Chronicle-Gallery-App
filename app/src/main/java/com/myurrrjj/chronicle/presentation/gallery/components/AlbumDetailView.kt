@@ -117,6 +117,6 @@ fun SharedTransitionScope.AlbumDetailView(
             openedAlbumCoverId = album.coverMedia.id,
             rangeStartMediaId = rangeStartMediaId,
 
-        )
+            )
     }
 }

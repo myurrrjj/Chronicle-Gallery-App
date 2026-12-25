@@ -35,9 +35,9 @@ class GroupMediaUseCase @Inject constructor() {
         mediaList: List<MediaAsset>, viewMode: GalleryViewMode, zoneId: ZoneId
     ): MediaGroups {
         return mediaList.groupBy {
-                viewMode.getGroupingKey(it.dateAdded, zoneId)
-            }.mapValues { (_, items) ->
-                items.toImmutableList()
-            }.toImmutableMap()
+            viewMode.getGroupingKey(it.dateAdded, zoneId)
+        }.mapValues { (_, items) ->
+            items.toImmutableList()
+        }.toImmutableMap()
     }
 }

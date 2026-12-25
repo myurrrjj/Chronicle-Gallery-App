@@ -11,7 +11,7 @@ interface FaceRepository {
     suspend fun deleteCluster(clusterId: Long)
 
     fun observeProcessedCount(): Flow<Int>
-    fun observeFaceCount():Flow<Int>
+    fun observeFaceCount(): Flow<Int>
 
     suspend fun resetFaceIndexing(): Unit
 

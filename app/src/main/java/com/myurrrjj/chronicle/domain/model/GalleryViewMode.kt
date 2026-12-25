@@ -22,7 +22,7 @@ enum class GalleryViewMode(
         get() = this == YEAR
 
 
-    fun formatHeader(timestampSeconds: Long,zoneId: ZoneId = ZoneId.systemDefault()): String {
+    fun formatHeader(timestampSeconds: Long, zoneId: ZoneId = ZoneId.systemDefault()): String {
         val date = Instant.ofEpochSecond(timestampSeconds).atZone(zoneId)
         return date.format(
             when (this) {
@@ -54,6 +54,7 @@ enum class GalleryViewMode(
                     append(d)
                 }
             }
+
             MONTH -> {
                 val m = date.monthValue
                 buildString(7) {
@@ -63,6 +64,7 @@ enum class GalleryViewMode(
                     append(m)
                 }
             }
+
             YEAR -> y.toString()
         }
     }

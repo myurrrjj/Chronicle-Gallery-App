@@ -173,7 +173,6 @@ class MediaStoreRepositoryImpl @Inject constructor(
             val relativePathColumn = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
 
 
-
             val volumeColumn = cursor.getColumnIndex(
                 MediaStore.MediaColumns.VOLUME_NAME
             )

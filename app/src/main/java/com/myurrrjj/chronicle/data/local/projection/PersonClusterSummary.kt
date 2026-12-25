@@ -7,4 +7,5 @@ data class PersonClusterSummary(
     @Embedded val cluster: FaceClusterEntity,
     val coverMediaId: Long?,
     val coverFaceIndex: Int?,
-    val mediaCount: Int)
+    val mediaCount: Int
+)

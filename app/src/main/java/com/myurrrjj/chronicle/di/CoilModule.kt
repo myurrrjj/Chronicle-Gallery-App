@@ -27,7 +27,7 @@ object CoilModule {
         return ImageLoader.Builder(context)
             .components {
                 add(RawThumbnailFetcher.Factory(rawThumbnailStore))
-                add(NativeThumbnailFetcher.Factory(context))
+                add(NativeThumbnailFetcher.Factory(context, rawThumbnailStore))
             }
             .memoryCache {
                 MemoryCache.Builder(context)

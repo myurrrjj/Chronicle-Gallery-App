@@ -1,9 +1,9 @@
 package com.myurrrjj.chronicle.presentation.editor
 
 data class CropRect(
-    val left : Float,
-    val top : Float,
-    val right : Float,
+    val left: Float,
+    val top: Float,
+    val right: Float,
     val bottom: Float
 
 )

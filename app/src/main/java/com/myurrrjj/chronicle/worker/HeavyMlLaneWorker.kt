@@ -1,0 +1,88 @@
+package com.myurrrjj.chronicle.worker
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import com.myurrrjj.chronicle.R
+import com.myurrrjj.chronicle.core.work.MlExecutionGate
+import com.myurrrjj.chronicle.core.work.runner.FaceIndexingRunner
+import com.myurrrjj.chronicle.core.work.runner.RunnerOutcome
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@HiltWorker
+class HeavyMlLaneWorker @AssistedInject constructor(
+    @Assisted private val appContext: Context,
+    @Assisted params: WorkerParameters,
+    private val gate: MlExecutionGate,
+    private val faceIndexingRunner: FaceIndexingRunner
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        createForegroundInfo("Starting on-device indexing…", 0, 0)
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val runFaces = inputData.getBoolean(KEY_RUN_FACES, true)
+
+        gate.withHeavyMlLock {
+            if (runFaces) {
+                when (faceIndexingRunner.run(
+                    runAttemptCount = runAttemptCount,
+                    onProgressNotification = { text, processed, total ->
+                        setForeground(createForegroundInfo(text, processed, total))
+                    })) {
+                    RunnerOutcome.SUCCESS -> Result.success()
+                    RunnerOutcome.RETRY -> Result.retry()
+                    RunnerOutcome.FAILURE -> Result.failure()
+                }
+            } else {
+                Result.success()
+            }
+        }
+    }
+
+    private fun createForegroundInfo(text: String, processed: Int, total: Int): ForegroundInfo {
+        val manager =
+            appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "On-Device AI Indexing",
+                NotificationManager.IMPORTANCE_LOW
+            )
+        )
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setContentTitle("Chronicle: Finding People").setContentText(text)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome).setOngoing(true).setOnlyAlertOnce(true)
+
+        if (total > 0) builder.setProgress(total, processed, false)
+        else builder.setProgress(0, 0, true)
+
+        val notification = builder.build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+
+    companion object {
+        const val KEY_RUN_FACES = "run_faces"
+        private const val CHANNEL_ID = "heavy_ml_channel"
+        private const val NOTIFICATION_ID = 1001
+    }
+}

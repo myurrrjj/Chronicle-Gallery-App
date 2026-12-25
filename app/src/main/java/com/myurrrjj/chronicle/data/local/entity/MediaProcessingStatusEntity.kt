@@ -4,9 +4,9 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "media_processing_status")
-data class MediaProcessingStatusEntity (
+data class MediaProcessingStatusEntity(
     @PrimaryKey
     val mediaId: Long,
-    val processedAt:Long = System.currentTimeMillis(),
-    val facesFound :  Int = 0
+    val processedAt: Long = System.currentTimeMillis(),
+    val facesFound: Int = 0
 )

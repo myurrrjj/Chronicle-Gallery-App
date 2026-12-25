@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.BottomSheetScaffoldState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -221,7 +220,7 @@ fun PhotoMapScreen(
         scaffoldState = scaffoldState,
         sheetPeekHeight = SHEET_PEEK,
         sheetContainerColor = MaterialTheme.colorScheme.surface,
-        sheetContent = { MapSheet(state, viewModel,scaffoldState) }
+        sheetContent = { MapSheet(state, viewModel, scaffoldState) }
     ) { _ ->
         Box(Modifier.fillMaxSize()) {
             MaplibreMap(
@@ -289,6 +288,7 @@ private fun currentGeoPermission(context: Context): GeoPermission = when {
     ContextCompat.checkSelfPermission(
         context, Manifest.permission.ACCESS_MEDIA_LOCATION
     ) == PackageManager.PERMISSION_GRANTED -> GeoPermission.Granted
+
     else -> GeoPermission.Denied
 }
 
@@ -464,9 +464,18 @@ private fun ClusterPin(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MapSheet(state: PhotoMapState, viewModel: PhotoMapViewModel,scaffoldState: BottomSheetScaffoldState) {
+private fun MapSheet(
+    state: PhotoMapState,
+    viewModel: PhotoMapViewModel,
+    scaffoldState: BottomSheetScaffoldState
+) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding()) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(.75f)
+            .navigationBarsPadding()
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -507,7 +516,9 @@ private fun MapSheet(state: PhotoMapState, viewModel: PhotoMapViewModel,scaffold
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
                 items(state.sheetPhotos, key = { it.mediaId }) { media ->
                     val request = remember(media.uriString) {
@@ -545,7 +556,8 @@ private fun MapSheet(state: PhotoMapState, viewModel: PhotoMapViewModel,scaffold
                             )
                         }
                     }
-                }            }
+                }
+            }
         }
     }
 }

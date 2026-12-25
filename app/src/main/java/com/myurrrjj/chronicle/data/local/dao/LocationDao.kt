@@ -50,8 +50,6 @@ interface LocationDao {
     suspend fun getIndexedMedia(): List<IndexedMediaRef>
 
 
-
-
     @Query(
         "SELECT DISTINCT bucketKey FROM media_location WHERE bucketKey IS NOT NULL " +
                 "AND bucketKey NOT IN " +

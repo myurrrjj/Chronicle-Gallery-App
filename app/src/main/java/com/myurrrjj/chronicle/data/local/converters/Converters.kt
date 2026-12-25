@@ -5,9 +5,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class Converters {
-    companion object{
+    companion object {
         private const val FLOAT_SIZE_BYTES = 4
     }
+
     @TypeConverter
     fun fromFloatArray(floatArray: FloatArray): ByteArray {
         val byteBuffer = ByteBuffer
@@ -21,7 +22,7 @@ class Converters {
 
     @TypeConverter
     fun toFloatArray(byteArray: ByteArray): FloatArray {
-        require(byteArray.size%FLOAT_SIZE_BYTES == 0){
+        require(byteArray.size % FLOAT_SIZE_BYTES == 0) {
             "Invalid FloatArray BLOB: ${byteArray.size} bytes"
         }
 
@@ -29,7 +30,7 @@ class Converters {
             .wrap(byteArray)
             .order(ByteOrder.LITTLE_ENDIAN)
 
-        val floatArray = FloatArray(byteArray.size /FLOAT_SIZE_BYTES)
+        val floatArray = FloatArray(byteArray.size / FLOAT_SIZE_BYTES)
         for (i in floatArray.indices) {
             floatArray[i] = byteBuffer.getFloat()
         }

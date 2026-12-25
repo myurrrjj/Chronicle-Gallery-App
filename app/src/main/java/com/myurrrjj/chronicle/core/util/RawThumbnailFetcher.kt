@@ -95,6 +95,11 @@ internal class RawThumbnailFetcher(
                 .value<String>("raw_thumbnail_key")
                 ?: return null
 
+
+            if (!store.isCached(cacheKey, size)) {
+                return null
+            }
+
             return RawThumbnailFetcher(
                 file = store.fileFor(cacheKey, size),
                 size = size,

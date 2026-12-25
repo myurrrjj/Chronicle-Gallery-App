@@ -24,6 +24,7 @@ sealed class GalleryEvent : ViewEvent {
         val mediaList: List<MediaAsset> = emptyList()
     ) : GalleryEvent()
 
+    data class GridScrollStateChanged(val isScrolling: Boolean) : GalleryEvent()
     data class OpenInfoSheet(val media: MediaAsset) : GalleryEvent()
     object CloseInfoSheet : GalleryEvent()
 
@@ -55,7 +56,7 @@ sealed class GalleryEvent : ViewEvent {
     data class SetSearchMediaList(val results: List<MediaAsset>) : GalleryEvent()
     object ClearSearchMediaList : GalleryEvent()
 
-    data class UpdateActiveSharedMedia(val mediaId:Long): GalleryEvent()
+    data class UpdateActiveSharedMedia(val mediaId: Long) : GalleryEvent()
 
     data class PrefetchMediaDetails(val media: MediaAsset) : GalleryEvent()
     object ClearPrefetchedDetails : GalleryEvent()

@@ -2,8 +2,8 @@ package com.myurrrjj.chronicle.presentation.search
 
 import android.util.Log
 import androidx.lifecycle.viewModelScope
-import com.myurrrjj.chronicle.core.indexing.SearchIndexingController
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
+import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.repository.SearchRepository
 import com.myurrrjj.chronicle.domain.usecase.GroupMediaUseCase
@@ -32,11 +32,10 @@ import javax.inject.Inject
 class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
     private val groupMediaUseCase: GroupMediaUseCase,
-    private val searchIndexingController: SearchIndexingController
+    private val workOrchestrator: GalleryWorkOrchestrator
 ) : BaseViewModel<SearchEvent, SearchState, SearchEffect>() {
 
     private val searchQueryFlow = MutableStateFlow("")
-
     private val mediaFlow = MutableStateFlow<List<MediaAsset>>(emptyList())
 
     private data class SearchMatch(
@@ -47,15 +46,12 @@ class SearchViewModel @Inject constructor(
         val query: String, val sourceMedia: List<MediaAsset>, val media: List<MediaAsset>
     )
 
-
     init {
         observeSearchExecution()
         observeIndexingStatus()
-
     }
 
     override fun createInitialState(): SearchState = SearchState()
-
     fun updateMedia(media: List<MediaAsset>) {
         mediaFlow.value = media
     }
@@ -68,13 +64,11 @@ class SearchViewModel @Inject constructor(
                         query = event.query, searchError = null
                     )
                 }
-
                 searchQueryFlow.value = event.query
             }
 
             SearchEvent.ClearSearch -> {
                 searchQueryFlow.value = ""
-
                 setState {
                     copy(
                         query = "",
@@ -233,7 +227,7 @@ class SearchViewModel @Inject constructor(
     private fun observeIndexingStatus() {
         viewModelScope.launch {
             try {
-                searchIndexingController.observeStatus().collect { status ->
+                workOrchestrator.searchStatus.collect { status ->
                     setState {
                         copy(
                             isIndexing = status.isRunning, indexingError = status.error
@@ -257,7 +251,7 @@ class SearchViewModel @Inject constructor(
     private fun retryIndexing() {
         viewModelScope.launch {
             try {
-                searchIndexingController.enqueue(forceScan = true)
+                workOrchestrator.enqueueFastMetadataSync(true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

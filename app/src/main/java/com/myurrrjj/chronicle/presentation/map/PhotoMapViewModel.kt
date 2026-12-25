@@ -1,8 +1,8 @@
 package com.myurrrjj.chronicle.presentation.map
 
 import androidx.lifecycle.viewModelScope
-import com.myurrrjj.chronicle.core.indexing.LocationIndexingController
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
+import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.data.local.dao.GeotaggedPhotoRow
 import com.myurrrjj.chronicle.data.local.dao.LocationDao
 import com.myurrrjj.chronicle.domain.model.PhotoMapCluster
@@ -29,7 +29,7 @@ import kotlin.math.tan
 @HiltViewModel
 class PhotoMapViewModel @Inject constructor(
     private val locationDao: LocationDao,
-    private val indexingController: LocationIndexingController,
+    private val workOrchestrator: GalleryWorkOrchestrator,
     private val clusterPhotoPins: ClusterPhotoPinsUseCase
 ) : BaseViewModel<PhotoMapEvent, PhotoMapState, PhotoMapEffect>() {
 
@@ -58,8 +58,7 @@ class PhotoMapViewModel @Inject constructor(
     override fun createInitialState(): PhotoMapState = PhotoMapState()
 
     init {
-        indexingController.observeProgress()
-            .onEach { progress -> setState { copy(indexing = progress) } }
+        workOrchestrator.locationProgress.onEach { progress -> setState { copy(indexing = progress) } }
             .launchIn(viewModelScope)
 
         combine(photosFlow, viewportFlow.debounce(120L)) { photos, viewport ->
@@ -69,8 +68,7 @@ class PhotoMapViewModel @Inject constructor(
                         val lng = photo.longitude + 360.0 * round(
                             (viewport.centerLng - photo.longitude) / 360.0
                         )
-                        photo.latitude in viewport.south..viewport.north &&
-                                lng in viewport.west..viewport.east
+                        photo.latitude in viewport.south..viewport.north && lng in viewport.west..viewport.east
                     }
                 } else {
                     locationDao.getPhotosInBounds(
@@ -95,29 +93,26 @@ class PhotoMapViewModel @Inject constructor(
 
                 Triple(photos, inView, clusters)
             }
-        }
-            .onEach { (all, inView, clusters) ->
-                latestPhotos.value = all
-                latestInView.value = inView
-                setState {
-                    val sel = selection
-                    val stillVisible = sel !is MapSelection.Cluster ||
-                            clusters.any { it.id == sel.id }
-                    copy(
-                        isLoading = false,
-                        geoTaggedCount = all.size,
-                        clusters = clusters.toImmutableList(),
-                        selection = if (stillVisible) sel else MapSelection.ViewPort,
-                        sheetPhotos = when {
-                            !stillVisible -> inView.toImmutableList()
-                            sel is MapSelection.Cluster ->
-                                all.filter { it.mediaId in sel.mediaIds }.toImmutableList()
-                            else -> inView.toImmutableList()
-                        }
-                    )
-                }
+        }.onEach { (all, inView, clusters) ->
+            latestPhotos.value = all
+            latestInView.value = inView
+            setState {
+                val sel = selection
+                val stillVisible = sel !is MapSelection.Cluster || clusters.any { it.id == sel.id }
+                copy(
+                    isLoading = false,
+                    geoTaggedCount = all.size,
+                    clusters = clusters.toImmutableList(),
+                    selection = if (stillVisible) sel else MapSelection.ViewPort,
+                    sheetPhotos = when {
+                        !stillVisible -> inView.toImmutableList()
+                        sel is MapSelection.Cluster -> all.filter { it.mediaId in sel.mediaIds }
+                            .toImmutableList()
+
+                        else -> inView.toImmutableList()
+                    })
             }
-            .launchIn(viewModelScope)
+        }.launchIn(viewModelScope)
     }
 
     override fun handleEvent(event: PhotoMapEvent) {
@@ -130,7 +125,9 @@ class PhotoMapViewModel @Inject constructor(
                     )
                 }
                 if (event.permission == GeoPermission.Granted && !uiState.value.indexing.isRunning) {
-                    indexingController.enqueue()
+                    workOrchestrator.enqueueBackgroundCache(
+                        runThumbnails = false, runLocations = true
+                    )
                 }
             }
 
@@ -141,21 +138,17 @@ class PhotoMapViewModel @Inject constructor(
                 val viewport = viewportFlow.value
                 val ids = cluster.mediaIds.toSet()
 
-                if (cluster.count == 1){
+                if (cluster.count == 1) {
                     openPhoto(cluster.coverMediaId)
-                }
-                else{
-                    val targetZoom = zoomToSeparate(viewport,ids)
-                    if (targetZoom - viewport.zoom >= MIN_ZOOM_STEP){
+                } else {
+                    val targetZoom = zoomToSeparate(viewport, ids)
+                    if (targetZoom - viewport.zoom >= MIN_ZOOM_STEP) {
                         setEffect {
                             PhotoMapEffect.AnimateTo(
-                                cluster.latitude,
-                                cluster.longitude,
-                                targetZoom
+                                cluster.latitude, cluster.longitude, targetZoom
                             )
                         }
-                    }
-                    else{
+                    } else {
                         setState {
                             copy(
                                 selection = MapSelection.Cluster(
@@ -164,10 +157,8 @@ class PhotoMapViewModel @Inject constructor(
                                     mediaIds = ids
 
                                 ),
-                                sheetPhotos = latestPhotos.value
-                                    .filter { it.mediaId in ids }
-                                    .toImmutableList()
-                            )
+                                sheetPhotos = latestPhotos.value.filter { it.mediaId in ids }
+                                    .toImmutableList())
                         }
                     }
                 }
@@ -186,7 +177,9 @@ class PhotoMapViewModel @Inject constructor(
 
             is PhotoMapEvent.PhotoClicked -> openPhoto(event.mediaId)
 
-            PhotoMapEvent.RetryIndexing -> indexingController.enqueue()
+            PhotoMapEvent.RetryIndexing -> workOrchestrator.enqueueBackgroundCache(
+                runThumbnails = false, runLocations = true
+            )
 
             PhotoMapEvent.RequestFitToData -> {
                 if (hasFitted) return
@@ -217,16 +210,20 @@ class PhotoMapViewModel @Inject constructor(
             }
         }
     }
+
     private fun zoomToSeparate(viewport: MapViewPort, ids: Set<Long>): Double {
         val points = latestPhotos.value.filter { it.mediaId in ids }
         if (points.size < 2) return (viewport.zoom + ZOOM_STEP).coerceAtMost(MAX_PIN_ZOOM)
 
-        val lngSpan = (points.maxOf { it.longitude } - points.minOf { it.longitude })
-            .coerceAtLeast(MIN_SPAN)
-        val latSpan = (mercatorY(points.minOf { it.latitude }) - mercatorY(points.maxOf { it.latitude }))
-            .coerceAtLeast(MIN_SPAN)
+        val lngSpan =
+            (points.maxOf { it.longitude } - points.minOf { it.longitude }).coerceAtLeast(MIN_SPAN)
+        val latSpan =
+            (mercatorY(points.minOf { it.latitude }) - mercatorY(points.maxOf { it.latitude })).coerceAtLeast(
+                MIN_SPAN
+            )
         val viewLngSpan = (viewport.east - viewport.west).coerceAtLeast(MIN_SPAN)
-        val viewLatSpan = (mercatorY(viewport.south) - mercatorY(viewport.north)).coerceAtLeast(MIN_SPAN)
+        val viewLatSpan =
+            (mercatorY(viewport.south) - mercatorY(viewport.north)).coerceAtLeast(MIN_SPAN)
 
         val fitX = viewport.zoom + log2(viewLngSpan * FIT_FRACTION / lngSpan)
         val fitY = viewport.zoom + log2(viewLatSpan * FIT_FRACTION / latSpan)

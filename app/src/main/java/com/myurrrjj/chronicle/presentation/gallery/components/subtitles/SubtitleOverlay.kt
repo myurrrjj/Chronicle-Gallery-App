@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SubtitleOverlay(
     state: SubtitleState,
-    fontSize : TextUnit = 18.sp,
+    fontSize: TextUnit = 18.sp,
     verticalPosition: Float,
     modifier: Modifier = Modifier
 ) {
@@ -36,7 +36,7 @@ fun SubtitleOverlay(
                     BiasAlignment(
                         horizontalBias = 0f,
                         verticalBias = verticalPosition * 2f - 1f
-                            .coerceIn(-.9f,.9f)
+                            .coerceIn(-.9f, .9f)
                     )
                 )
                 .fillMaxWidth()

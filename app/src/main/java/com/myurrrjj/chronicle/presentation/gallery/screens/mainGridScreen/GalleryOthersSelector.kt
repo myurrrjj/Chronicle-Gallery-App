@@ -75,12 +75,13 @@ private fun OthersSelectorItem(
         }, label = "SegmentContentColor"
     )
 
-    Box(modifier = Modifier
-        .clip(CircleShape)
-        .background(containerColor)
-        .bouncyClick { onClick() }
-        .heightIn(min = 48.dp)
-        .padding(horizontal = 20.dp, vertical = 10.dp),
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(containerColor)
+            .bouncyClick { onClick() }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center) {
         Text(
             text = selection.title,

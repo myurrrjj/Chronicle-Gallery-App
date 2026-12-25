@@ -1,21 +1,12 @@
 package com.myurrrjj.chronicle.presentation.gallery
 
-import android.os.Build
 import android.util.Log
 import androidx.lifecycle.viewModelScope
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
-import androidx.work.WorkQuery
 import coil.ImageLoader
-import com.myurrrjj.chronicle.core.indexing.FaceIndexingController
-import com.myurrrjj.chronicle.core.indexing.LocationIndexingController
-import com.myurrrjj.chronicle.core.indexing.SearchIndexingController
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
-import com.myurrrjj.chronicle.core.util.RawThumbnailStore
 import com.myurrrjj.chronicle.core.util.ThumbnailConfig
+import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
+import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.PersonCluster
@@ -32,7 +23,6 @@ import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryUiConfig
 import com.myurrrjj.chronicle.presentation.gallery.model.Album
 import com.myurrrjj.chronicle.presentation.gallery.model.GalleryTab
 import com.myurrrjj.chronicle.presentation.gallery.model.OthersSelection
-import com.myurrrjj.chronicle.worker.ThumbnailIndexingWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -46,8 +36,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
@@ -57,26 +45,21 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 
 @HiltViewModel
 class GalleryViewModel @Inject constructor(
-    private val workManager: WorkManager,
     private val mediaRepository: MediaRepository,
     private val faceRepository: FaceRepository,
-    private val faceIndexingController: FaceIndexingController,
     private val settingsRepository: SettingsRepository,
     private val groupMediaUseCase: GroupMediaUseCase,
     private val getFilteredMediaUseCase: GetFilteredMediaUseCase,
-    private val locationIndexingController: LocationIndexingController,
-    private val searchIndexingController: SearchIndexingController,
     private val imageLoader: ImageLoader,
-    private val thumbnailStore: RawThumbnailStore
+    private val workOrchestrator: GalleryWorkOrchestrator,
+    private val mlExecutionGate: MlExecutionGate
 ) : BaseViewModel<GalleryEvent, GalleryState, GalleryEffect>() {
     private var isFirstSettingsLoad = true
     private var autoStartChecked = false
@@ -88,10 +71,6 @@ class GalleryViewModel @Inject constructor(
     private val manualMediaRefresh = Channel<Unit>(Channel.CONFLATED)
     private var hasLoadedMedia = false
 
-
-    private val _isOptimizingThumbnails = MutableStateFlow(false)
-
-    val isOptimizingThumbnails = _isOptimizingThumbnails.asStateFlow()
 
     init {
         observeFavorites()
@@ -165,6 +144,9 @@ class GalleryViewModel @Inject constructor(
             is GalleryEvent.OpenPerson -> openPerson(event.cluster)
             GalleryEvent.ClosePerson -> closePerson()
             is GalleryEvent.UpdatePersonName -> updatePersonName(event.clusterId, event.newName)
+            is GalleryEvent.GridScrollStateChanged -> {
+                mlExecutionGate.setGridScrolling(event.isScrolling)
+            }
 
             is GalleryEvent.PerformMediaAction -> handleMediaAction(
                 event.action, event.mediaList
@@ -306,26 +288,26 @@ class GalleryViewModel @Inject constructor(
             is GalleryEvent.StartFaceIndexing -> {
                 setState { copy(showFaceIndexingSheet = false) }
                 viewModelScope.launch {
-                    faceIndexingController.start(event.options)
+                    workOrchestrator.startFaceIndexing(event.options)
                 }
             }
 
             GalleryEvent.PauseFaceIndexing -> {
-                viewModelScope.launch { faceIndexingController.pause() }
+                viewModelScope.launch { workOrchestrator.pauseFaceIndexing() }
             }
 
             GalleryEvent.ResumeFaceIndexing -> {
-                viewModelScope.launch { faceIndexingController.resume() }
+                viewModelScope.launch { workOrchestrator.resumeFaceIndexing() }
             }
 
             GalleryEvent.ForceStopFaceIndexing -> {
-                viewModelScope.launch { faceIndexingController.forceStop() }
+                viewModelScope.launch { workOrchestrator.forceStopFaceIndexing() }
             }
 
             GalleryEvent.ResetFaceIndexing -> {
                 prefetchJob?.cancel()
                 setState { copy(prefetchedMediaId = null, prefetchedBundle = null) }
-                viewModelScope.launch { faceIndexingController.reset() }
+                viewModelScope.launch { workOrchestrator.resetFaceIndexing() }
             }
 
             GalleryEvent.OnSettingsClicked -> {
@@ -382,117 +364,6 @@ class GalleryViewModel @Inject constructor(
         }
     }
 
-    private suspend fun prepareThumbnailStartup(
-        media: List<MediaAsset>
-    ): Boolean {
-
-        if (!ThumbnailConfig.enabled || ThumbnailConfig.isBenchmarkComparison || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || media.isEmpty()) {
-            return false
-        }
-
-        var indexingRequested = false
-
-        try {
-            val sizes = ThumbnailConfig.enabledSizes
-
-            val needsPreparation = withContext(Dispatchers.IO) {
-
-                media.asSequence().mapNotNull { it.thumbnailCacheKey }
-                    .take(ThumbnailConfig.STARTUP_ITEMS).any { key ->
-                        sizes.any { size ->
-                            !thumbnailStore.isCached(key, size)
-                        }
-                    }
-            }
-
-            if (!needsPreparation) {
-                return false
-            }
-
-            _isOptimizingThumbnails.value = true
-
-            withTimeoutOrNull(
-                ThumbnailConfig.STARTUP_TIMEOUT_MS
-            ) {
-                indexingRequested = requestThumbnailIndexing()
-
-                if (indexingRequested) {
-
-                    workManager.getWorkInfosForUniqueWorkFlow(
-                        ThumbnailIndexingWorker.WORK_NAME
-                    ).first { workInfos ->
-
-                        val startupReady = workInfos.any {
-                            it.state == WorkInfo.State.RUNNING && it.progress.getBoolean(
-                                ThumbnailIndexingWorker.KEY_STARTUP_READY, false
-                            )
-                        }
-
-                        val hasPendingWork = workInfos.any {
-                            it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
-                        }
-
-                        startupReady || !hasPendingWork
-                    }
-                }
-            }
-
-        } catch (e: CancellationException) {
-            throw e
-
-        } catch (e: Exception) {
-            Log.w(
-                "GalleryViewModel", "Thumbnail startup preparation failed", e
-            )
-
-        } finally {
-            _isOptimizingThumbnails.value = false
-        }
-
-        return indexingRequested
-    }
-
-    private suspend fun requestThumbnailIndexing(): Boolean {
-
-        return !(!ThumbnailConfig.enabled || ThumbnailConfig.isBenchmarkComparison || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !uiState.value.configState.hasPermission) && try {
-
-            val pendingQuery = WorkQuery.Builder.fromUniqueWorkNames(
-                listOf(ThumbnailIndexingWorker.WORK_NAME)
-            ).addStates(
-                listOf(
-                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED
-                )
-            ).build()
-
-            val pendingWork = workManager.getWorkInfos(pendingQuery).await()
-
-            if (pendingWork.isNotEmpty()) {
-                return true
-            }
-
-            val request = OneTimeWorkRequestBuilder<ThumbnailIndexingWorker>().setConstraints(
-                Constraints.Builder().setRequiresStorageNotLow(true).setRequiresBatteryNotLow(true)
-                    .build()
-            ).build()
-
-            workManager.enqueueUniqueWork(
-                ThumbnailIndexingWorker.WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request
-            ).result.await()
-
-            true
-
-        } catch (e: CancellationException) {
-            throw e
-
-        } catch (e: Exception) {
-            Log.e(
-                "GalleryViewModel", "Couldn't schedule thumbnail indexing", e
-            )
-
-            false
-        }
-    }
-
 
     private fun observePeopleClusters() {
         viewModelScope.launch {
@@ -505,9 +376,13 @@ class GalleryViewModel @Inject constructor(
         }
     }
 
+    fun onGridScrollStateChanged(isScrolling: Boolean) {
+        mlExecutionGate.setGridScrolling(isScrolling)
+    }
+
     private fun observeFaceIndexing() {
         viewModelScope.launch {
-            faceIndexingController.progress.distinctUntilChanged { old, new ->
+            workOrchestrator.faceProgress.distinctUntilChanged { old, new ->
                 old.status == new.status && old.processed == new.processed && old.total == new.total && old.facesFound == new.facesFound && old.message == new.message
             }.collect { progress ->
                 setState { copy(faceIndexing = progress) }
@@ -850,19 +725,10 @@ class GalleryViewModel @Inject constructor(
             fetchMedia()
 
             if (!hadPermission) {
-                locationIndexingController.enqueue()
-                locationIndexingController.ensurePeriodicRefresh()
-
+                workOrchestrator.enqueueBackgroundCache(true, true)
+                workOrchestrator.ensurePeriodicBackgroundCache()
                 viewModelScope.launch {
-                    try {
-                        searchIndexingController.ensurePeriodicRefresh()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.e(
-                            "GalleryViewModel", "Couldn't schedule periodic search indexing", e
-                        )
-                    }
+                    workOrchestrator.ensurePeriodicMetadataSync()
                 }
             }
         } else {
@@ -895,9 +761,7 @@ class GalleryViewModel @Inject constructor(
                     )
                 )
             }
-            workManager.cancelUniqueWork(
-                ThumbnailIndexingWorker.WORK_NAME
-            )
+            workOrchestrator.cancelAllMediaWork()
             imageLoader.memoryCache?.clear()
         }
     }
@@ -926,11 +790,9 @@ class GalleryViewModel @Inject constructor(
 
 
     private suspend fun refreshMedia() {
-
         if (!uiState.value.configState.hasPermission) {
             return
         }
-
         setState {
             copy(
                 configState = configState.copy(
@@ -938,10 +800,8 @@ class GalleryViewModel @Inject constructor(
                 )
             )
         }
-
         try {
             val media = mediaRepository.getAllMedia().first()
-            val indexingRequested = !hasLoadedMedia && prepareThumbnailStartup(media)
             if (!uiState.value.configState.hasPermission) {
                 return
             }
@@ -967,14 +827,11 @@ class GalleryViewModel @Inject constructor(
                     }
 
                     stateSnapshot.interactionState.openedPersonCluster != null -> {
-
                         stateSnapshot.contentState.displayedMediaList
                     }
 
                     else -> when (stateSnapshot.interactionState.selectedTab) {
-
                         GalleryTab.ALL -> immMedia
-
                         GalleryTab.VIDEOS -> {
                             immMedia.filter {
                                 it.isVideo
@@ -982,26 +839,19 @@ class GalleryViewModel @Inject constructor(
                         }
 
                         GalleryTab.ALBUMS -> persistentListOf()
-
                         GalleryTab.OTHERS -> {
-
                             if (stateSnapshot.interactionState.othersSelection == OthersSelection.FAVOURITES) {
-
                                 val favouriteIds = stateSnapshot.contentState.favoriteMediaIds
-
                                 immMedia.filter {
                                     it.id in favouriteIds
                                 }.toImmutableList()
-
                             } else {
                                 persistentListOf()
                             }
                         }
                     }
                 }
-
                 val grouped = groupMediaUseCase.groupAll(displayed)
-
                 Quadruple(
                     immMedia, albums, displayed, grouped
                 )
@@ -1027,15 +877,12 @@ class GalleryViewModel @Inject constructor(
                 )
             }
 
-            if (!indexingRequested) {
-                requestThumbnailIndexing()
-            }
-
+            workOrchestrator.enqueueBackgroundCache(runThumbnails = true, runLocations = false)
             requestSearchIndexing()
 
             if (!autoStartChecked) {
                 autoStartChecked = true
-                faceIndexingController.autoStartIfNeeded()
+                workOrchestrator.autoStartFaceIndexingIfNeeded()
             }
 
         } catch (e: CancellationException) {
@@ -1059,7 +906,7 @@ class GalleryViewModel @Inject constructor(
 
     private suspend fun requestSearchIndexing() {
         try {
-            searchIndexingController.enqueue()
+            workOrchestrator.enqueueFastMetadataSync()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

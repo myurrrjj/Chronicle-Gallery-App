@@ -20,7 +20,6 @@ import androidx.compose.animation.shrinkOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -141,7 +140,6 @@ fun Activity.enforceImmersiveMode(enforce: Boolean) {
     if (enforce) {
         windowInsetsController.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-
         windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
     } else {
         windowInsetsController.show(WindowInsetsCompat.Type.systemBars())

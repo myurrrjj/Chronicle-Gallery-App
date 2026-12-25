@@ -55,6 +55,8 @@ fun SharedTransitionScope.GalleryTimeline(
         albumAnimatedVisibilityScope = galleryToDetailScope,
         contentBottomPadding = contentBottomPadding,
         contentStartPadding = contentStartPadding,
-        modifier = modifier
-    )
+        modifier = modifier,
+        onScrollStateChanged = {
+            onEvent(GalleryEvent.GridScrollStateChanged(it))
+        })
 }

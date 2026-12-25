@@ -1,6 +1,5 @@
 package com.myurrrjj.chronicle.presentation.gallery.components
 
-import android.annotation.SuppressLint
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +38,7 @@ fun EmptyStateView(
     modifier: Modifier = Modifier,
     contentBottomPadding: Dp = 0.dp
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()){
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
 
         Column(
             modifier = modifier

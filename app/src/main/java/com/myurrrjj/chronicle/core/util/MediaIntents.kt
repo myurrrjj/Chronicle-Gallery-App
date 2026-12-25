@@ -20,7 +20,8 @@ object MediaIntents {
         if (uris.size == 1) {
             Toast.makeText(context, "Image copied to Clipboard", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(context, "${uris.size} Images copied to Clipboard", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "${uris.size} Images copied to Clipboard", Toast.LENGTH_LONG)
+                .show()
         }
     }
 

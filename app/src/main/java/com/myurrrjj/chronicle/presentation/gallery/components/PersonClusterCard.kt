@@ -41,17 +41,18 @@ fun SharedTransitionScope.PersonClusterCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val cropFile = remember(cluster.coverMediaId, cluster.coverFaceIndex, cluster.coverEmbeddingId) {
-        val preferred = File(
-            context.filesDir,
-            "face_crops/${cluster.coverMediaId}_${cluster.coverFaceIndex}.jpg"
-        )
-        if (preferred.exists()) {
-            preferred
-        } else {
-            File(context.filesDir, "face_crops/${cluster.coverEmbeddingId}.jpg")
+    val cropFile =
+        remember(cluster.coverMediaId, cluster.coverFaceIndex, cluster.coverEmbeddingId) {
+            val preferred = File(
+                context.filesDir,
+                "face_crops/${cluster.coverMediaId}_${cluster.coverFaceIndex}.jpg"
+            )
+            if (preferred.exists()) {
+                preferred
+            } else {
+                File(context.filesDir, "face_crops/${cluster.coverEmbeddingId}.jpg")
+            }
         }
-    }
     val imageRequest = remember(cropFile) {
         ImageRequest.Builder(context)
             .data(cropFile)
@@ -114,8 +115,7 @@ fun SharedTransitionScope.PersonClusterCard(
                 "1 photo"
             } else {
                 "${cluster.mediaCount} photos"
-            }
-            ,
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

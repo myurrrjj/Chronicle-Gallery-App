@@ -109,7 +109,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import javax.inject.Inject
-import kotlin.collections.iterator
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -268,7 +267,8 @@ data class LabFace(
 
 private class LabDatasetStore(context: Context) {
 
-    private val prefs = context.getSharedPreferences("chronicle_face_sorting_lab", Context.MODE_PRIVATE)
+    private val prefs =
+        context.getSharedPreferences("chronicle_face_sorting_lab", Context.MODE_PRIVATE)
 
     fun loadPhotos(): List<LabPhoto> {
         val raw = prefs.getString(KEY_PHOTOS, null) ?: return emptyList()
@@ -436,7 +436,8 @@ class FaceLabEngine(
     private val embeddedPerPhoto: IntArray by lazy {
         val counts = IntArray(photos.size)
         faces.forEach { face ->
-            if (face.photoIndex in counts.indices) counts[face.photoIndex] = counts[face.photoIndex] + 1
+            if (face.photoIndex in counts.indices) counts[face.photoIndex] =
+                counts[face.photoIndex] + 1
         }
         counts
     }
@@ -1057,7 +1058,8 @@ class FaceSortingLabViewModel @Inject constructor(
                 }
 
                 progress = 1f
-                status = "Scoring ${faces.size} faces across ${LAB_PRESET_THRESHOLDS.size} thresholds…"
+                status =
+                    "Scoring ${faces.size} faces across ${LAB_PRESET_THRESHOLDS.size} thresholds…"
 
                 val indexed = faces.mapIndexed { index, face -> face.copy(engineIndex = index) }
                 val newEngine = FaceLabEngine(indexed, snapshot)
@@ -1077,7 +1079,8 @@ class FaceSortingLabViewModel @Inject constructor(
                 FaceLabCache.presets = runs
                 FaceLabCache.faces = indexed
 
-                val best = runs.filter { it.f1.isFinite() && it.faceCount > 0 }.maxByOrNull { it.f1 }
+                val best =
+                    runs.filter { it.f1.isFinite() && it.faceCount > 0 }.maxByOrNull { it.f1 }
                 if (best != null) {
                     focusedThreshold = best.threshold
                     store.saveThreshold(best.threshold)
@@ -1231,8 +1234,10 @@ class FaceSortingLabViewModel @Inject constructor(
                 )
             }
 
-            val singlePerson = if (category.kind == LabCategoryKind.SINGLE) category.people.first() else null
-            val certainIdentity = singlePerson != null && acceptedCount == 1 && perPhotoFaces.size == 1
+            val singlePerson =
+                if (category.kind == LabCategoryKind.SINGLE) category.people.first() else null
+            val certainIdentity =
+                singlePerson != null && acceptedCount == 1 && perPhotoFaces.size == 1
 
             val faces = perPhotoFaces.map { face ->
                 if (certainIdentity) face.copy(knownPerson = singlePerson) else face
@@ -1277,17 +1282,21 @@ class FaceSortingLabViewModel @Inject constructor(
         }
     }
 
-    private fun buildNote(category: LabCategory, acceptedCount: Int, embeddedCount: Int): String? = when {
-        acceptedCount == 0 -> "No face survived detection."
-        category.kind == LabCategoryKind.SINGLE && acceptedCount > 1 ->
-            "$acceptedCount faces in a single-person photo — excluded from scoring."
-        embeddedCount == 0 -> "Detected, but could not be cropped or embedded."
-        category.kind == LabCategoryKind.MIXED && embeddedCount < category.people.size ->
-            "$embeddedCount of ${category.people.size} people gave a usable face."
-        category.kind == LabCategoryKind.MIXED && embeddedCount > category.people.size ->
-            "$embeddedCount faces for ${category.people.size} people."
-        else -> null
-    }
+    private fun buildNote(category: LabCategory, acceptedCount: Int, embeddedCount: Int): String? =
+        when {
+            acceptedCount == 0 -> "No face survived detection."
+            category.kind == LabCategoryKind.SINGLE && acceptedCount > 1 ->
+                "$acceptedCount faces in a single-person photo — excluded from scoring."
+
+            embeddedCount == 0 -> "Detected, but could not be cropped or embedded."
+            category.kind == LabCategoryKind.MIXED && embeddedCount < category.people.size ->
+                "$embeddedCount of ${category.people.size} people gave a usable face."
+
+            category.kind == LabCategoryKind.MIXED && embeddedCount > category.people.size ->
+                "$embeddedCount faces for ${category.people.size} people."
+
+            else -> null
+        }
 
     /** Writes the exact 112x112 bitmap the embedder saw. */
     private fun writeCrop(source: Bitmap?, photoIndex: Int, detectionIndex: Int): String? {
@@ -1397,7 +1406,8 @@ class FaceSortingLabViewModel @Inject constructor(
         runs.forEach { run ->
             builder.appendLine(
                 String.format(
-                    Locale.US, "%.2f  groups %d  prec %s  rec %s  f1 %s  merged %d  split %d  collide %d",
+                    Locale.US,
+                    "%.2f  groups %d  prec %s  rec %s  f1 %s  merged %d  split %d  collide %d",
                     run.threshold,
                     run.groupCount,
                     formatRatio(run.precision),
@@ -1452,7 +1462,13 @@ class FaceSortingLabViewModel @Inject constructor(
         if (run.collisions.isNotEmpty()) {
             builder.appendLine("SAME-PHOTO COLLISIONS")
             run.collisions.forEach {
-                builder.appendLine("  ${it.photoName}: detections ${it.detectionIndices.joinToString(", ")} in G${it.group}")
+                builder.appendLine(
+                    "  ${it.photoName}: detections ${
+                        it.detectionIndices.joinToString(
+                            ", "
+                        )
+                    } in G${it.group}"
+                )
             }
             builder.appendLine()
         }
@@ -1729,7 +1745,9 @@ fun FaceSortingLabScreen(
         item(key = "header") {
             LabHeader(
                 photoCount = viewModel.photos.size,
-                filledCategories = LAB_CATEGORIES.count { (photosByCategory[it.id]?.size ?: 0) > 0 },
+                filledCategories = LAB_CATEGORIES.count {
+                    (photosByCategory[it.id]?.size ?: 0) > 0
+                },
                 faceCount = viewModel.analysedFaces.size,
                 isRunning = viewModel.isRunning,
                 hasResults = viewModel.hasResults,
@@ -1760,7 +1778,12 @@ fun FaceSortingLabScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 6.dp)
+                        modifier = Modifier.padding(
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = 14.dp,
+                            bottom = 6.dp
+                        )
                     )
                 }
 
@@ -1844,7 +1867,8 @@ fun FaceSortingLabScreen(
                                         ?: return@forEach
                                     PhotoTile(
                                         report = report,
-                                        faces = facesByPhoto[photoIndex]?.map { it.value } ?: emptyList(),
+                                        faces = facesByPhoto[photoIndex]?.map { it.value }
+                                            ?: emptyList(),
                                         run = run,
                                         selected = expandedPhoto == report.photoId,
                                         modifier = Modifier.weight(1f),
@@ -1867,7 +1891,8 @@ fun FaceSortingLabScreen(
                             if (expandedIndex >= 0 && row.contains(expandedIndex)) {
                                 PhotoDetail(
                                     report = viewModel.photoReports[expandedIndex],
-                                    faces = facesByPhoto[expandedIndex]?.map { it.value } ?: emptyList(),
+                                    faces = facesByPhoto[expandedIndex]?.map { it.value }
+                                        ?: emptyList(),
                                     run = run
                                 )
                             }
@@ -1900,7 +1925,8 @@ fun FaceSortingLabScreen(
                 OutlinedButton(
                     onClick = {
                         val text = viewModel.buildTextReport()
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Face sorting report", text))
                     },
                     modifier = Modifier
@@ -1950,7 +1976,10 @@ private fun LabHeader(
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill("$filledCategories / ${LAB_CATEGORIES.size} categories", MaterialTheme.colorScheme.primary)
+            Pill(
+                "$filledCategories / ${LAB_CATEGORIES.size} categories",
+                MaterialTheme.colorScheme.primary
+            )
             Pill("$photoCount photos", MaterialTheme.colorScheme.secondary)
             if (hasResults) Pill("$faceCount faces", GoodColor)
         }
@@ -2003,7 +2032,10 @@ private fun LabHeader(
         }
 
         TextButton(onClick = onToggleRules, contentPadding = PaddingValues(0.dp)) {
-            Text(if (showRules) "Hide ground-truth rules" else "Ground-truth rules", fontSize = 12.sp)
+            Text(
+                if (showRules) "Hide ground-truth rules" else "Ground-truth rules",
+                fontSize = 12.sp
+            )
         }
     }
 }
@@ -2032,7 +2064,11 @@ private fun RulesCard() {
 @Composable
 private fun Rule(text: String) {
     Row {
-        Text("·  ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        Text(
+            "·  ",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary
+        )
         Text(text, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -2093,17 +2129,28 @@ private fun CategoryStrip(
         if (photos.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 items(items = photos, key = { it.id }) { photo ->
-                    ThumbWithRemove(photo = photo, enabled = enabled, onRemove = { onRemove(photo.id) })
+                    ThumbWithRemove(
+                        photo = photo,
+                        enabled = enabled,
+                        onRemove = { onRemove(photo.id) })
                 }
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onAdd, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            TextButton(
+                onClick = onAdd,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) {
                 Text(if (photos.isEmpty()) "Add photos" else "Add more", fontSize = 12.sp)
             }
             if (photos.isNotEmpty()) {
-                TextButton(onClick = onClear, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                TextButton(
+                    onClick = onClear,
+                    enabled = enabled,
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
                     Text("Clear", fontSize = 12.sp, color = BadColor)
                 }
             }
@@ -2196,7 +2243,11 @@ private fun ThresholdControls(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Threshold", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Threshold",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = formatThreshold(focused),
@@ -2261,15 +2312,28 @@ private fun ScoreStrip(run: ThresholdRun) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("precision", formatRatio(run.precision), GoodColor, Modifier.weight(1f))
             MetricTile("recall", formatRatio(run.recall), GoodColor, Modifier.weight(1f))
-            MetricTile("f1", formatRatio(run.f1), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-            MetricTile("groups", "${run.groupCount}", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+            MetricTile(
+                "f1",
+                formatRatio(run.f1),
+                MaterialTheme.colorScheme.primary,
+                Modifier.weight(1f)
+            )
+            MetricTile(
+                "groups",
+                "${run.groupCount}",
+                MaterialTheme.colorScheme.secondary,
+                Modifier.weight(1f)
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (run.mergedGroups.isNotEmpty()) Pill("${run.mergedGroups.size} merged", BadColor)
             if (run.splitPeople.isNotEmpty()) Pill("${run.splitPeople.size} split", WarnColor)
             if (run.collisions.isNotEmpty()) Pill("${run.collisions.size} collisions", BadColor)
-            if (run.comboFailures.isNotEmpty()) Pill("${run.comboFailures.size} combo errors", BadColor)
+            if (run.comboFailures.isNotEmpty()) Pill(
+                "${run.comboFailures.size} combo errors",
+                BadColor
+            )
             if (run.mergedGroups.isEmpty() && run.splitPeople.isEmpty() && run.collisions.isEmpty()) {
                 Pill("clean run", GoodColor)
             }
@@ -2448,7 +2512,11 @@ private fun PhotoTile(
                     .background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                Text("no preview", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "no preview",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -2542,7 +2610,11 @@ private fun PhotoDetail(
 
         report.rejected.forEach { rejected ->
             Text(
-                text = "Detection ${rejected.detectionIndex} rejected · ${rejected.reasons.joinToString("; ")}",
+                text = "Detection ${rejected.detectionIndex} rejected · ${
+                    rejected.reasons.joinToString(
+                        "; "
+                    )
+                }",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

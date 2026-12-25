@@ -26,7 +26,7 @@ import coil.size.pxOrElse
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -104,7 +104,10 @@ class NativeThumbnailFetcher(
     private val isVideo: Boolean,
     private val target: Size,
     private val useRgb565: Boolean,
-    private val isGridScrolling: (() -> Boolean)? = null
+    private val isGridScrolling: (() -> Boolean)? = null,
+    private val rawThumbnailStore: RawThumbnailStore? = null,
+    private val rawCacheKey: String? = null,
+    private val rawSize: Int? = null
 
 ) : Fetcher {
 
@@ -170,14 +173,28 @@ class NativeThumbnailFetcher(
                 Trace.endSection()
             } ?: return null
 
-            if (!coroutineContext.job.isActive) {
+            if (!currentCoroutineContext().job.isActive) {
                 rawBitmap.recycle()
-                coroutineContext.ensureActive()
+                currentCoroutineContext().ensureActive()
             }
 
             val finalBitmap = normalizeBitmapSize(
                 rawBitmap, target.width, target.height, useRgb565
             )
+
+            val store = rawThumbnailStore
+            val cacheKey = rawCacheKey
+            val size = rawSize
+            if (store != null && cacheKey != null && size != null && ThumbnailConfig.mediaAccessGranted && !ThumbnailConfig.isBenchmarkComparison && ThumbnailConfig.enabledFor(
+                    size
+                ) && !store.isCached(cacheKey, size)
+            ) {
+                runCatching {
+                    store.write(
+                        cacheKey = cacheKey, bitmap = finalBitmap, size = size
+                    )
+                }
+            }
 
             return DrawableResult(
                 drawable = finalBitmap.toDrawable(context.resources),
@@ -239,7 +256,9 @@ class NativeThumbnailFetcher(
         }.getOrDefault(source)
     }
 
-    class Factory(private val context: Context) : Fetcher.Factory<Uri> {
+    class Factory(
+        private val context: Context, private val rawThumbnailStore: RawThumbnailStore
+    ) : Fetcher.Factory<Uri> {
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val isThumbnail = options.parameters.value("is_thumbnail") as? Boolean ?: false
 
@@ -252,8 +271,18 @@ class NativeThumbnailFetcher(
                 .coerceIn(1, ThumbnailSizes.MAX_EDGE)
             val useRgb565 = options.config == Bitmap.Config.RGB_565
             val scrollCheck = options.parameters.value<() -> Boolean>("scroll_check")
+            val rawCacheKey = options.parameters.value<String>("raw_thumbnail_key")
+            val rawSize = options.parameters.value<Int>("raw_thumbnail_size")
             return NativeThumbnailFetcher(
-                data, context, data.isVideoUri(), Size(w, h), useRgb565, scrollCheck
+                uri = data,
+                context = context,
+                isVideo = data.isVideoUri(),
+                target = Size(w, h),
+                useRgb565 = useRgb565,
+                isGridScrolling = scrollCheck,
+                rawThumbnailStore = rawThumbnailStore,
+                rawCacheKey = rawCacheKey,
+                rawSize = rawSize
             )
         }
     }

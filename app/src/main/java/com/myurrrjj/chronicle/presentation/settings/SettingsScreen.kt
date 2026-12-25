@@ -1,5 +1,6 @@
 package com.myurrrjj.chronicle.presentation.settings
 
+//import com.myurrrjj.chronicle.presentation.indexing.FaceIndexingStartSheet
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -13,10 +14,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.material.icons.rounded.Face
-import com.myurrrjj.chronicle.domain.model.FaceIndexingSchedule
-import com.myurrrjj.chronicle.core.presentation.indexing.FaceIndexingProgressCard
-//import com.myurrrjj.chronicle.presentation.indexing.FaceIndexingStartSheet
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.ViewDay
@@ -55,7 +53,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myurrrjj.chronicle.core.presentation.components.bouncyClick
+import com.myurrrjj.chronicle.core.presentation.indexing.FaceIndexingProgressCard
 import com.myurrrjj.chronicle.core.presentation.indexing.FaceIndexingStartSheet
+import com.myurrrjj.chronicle.domain.model.FaceIndexingSchedule
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 
 sealed interface SettingItem {
@@ -104,14 +103,14 @@ fun SettingsScreen(
     val settingsList = remember(state.appSettings) {
         listOf(
             SettingItem.Toggle(
-            title = "Auto-Play Videos",
-            subtitle = "Play videos automatically when swiping through the gallery",
-            icon = Icons.Rounded.PlayCircle,
-            isChecked = state.appSettings.autoPlayVideo,
-            onToggle = { enabled ->
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                viewModel.setEvent(SettingsEvent.ToggleAutoPlay(enabled))
-            }),
+                title = "Auto-Play Videos",
+                subtitle = "Play videos automatically when swiping through the gallery",
+                icon = Icons.Rounded.PlayCircle,
+                isChecked = state.appSettings.autoPlayVideo,
+                onToggle = { enabled ->
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    viewModel.setEvent(SettingsEvent.ToggleAutoPlay(enabled))
+                }),
             SettingItem.SegmentedOptions(
                 title = "Video Seek Duration",
                 subtitle = "Seconds skipped when tapping seek buttons in the video player",
@@ -178,26 +177,30 @@ fun SettingsScreen(
                             state.appSettings.faceIndexingOptions.copy(pauseOnLowStorage = enabled)
                         )
                     )
-                }))
+                })
+        )
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                Text(
-                    text = "Settings",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }, navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                }, colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
                 )
-            }, navigationIcon = {
-                IconButton(onClick = onNavigateBack) {
-                    Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-            }, colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.background,
-                titleContentColor = MaterialTheme.colorScheme.onBackground
-            )
             )
         }, containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
@@ -402,65 +405,66 @@ private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         item.options
                             .chunked(columns)
-                        .forEach { rowOptions ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(IntrinsicSize.Min),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                rowOptions.forEach { option ->
-                                    val isSelected = item.selectedOption == option
+                            .forEach { rowOptions ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Min),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    rowOptions.forEach { option ->
+                                        val isSelected = item.selectedOption == option
 
-                                    val containerColor by animateColorAsState(
-                                        targetValue = if (isSelected)
-                                            MaterialTheme.colorScheme.primary
-                                        else
-                                            Color.Transparent,
-                                        label = "SegmentColor"
-                                    )
-
-                                    val contentColor by animateColorAsState(
-                                        targetValue = if (isSelected)
-                                            MaterialTheme.colorScheme.onPrimary
-                                        else
-                                            MaterialTheme.colorScheme.onSurfaceVariant,
-                                        label = "SegmentContentColor"
-                                    )
-
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight() // <-- Matches IntrinsicSize.Min of the Row
-                                            .heightIn(min = 56.dp)
-                                            .clip(RoundedCornerShape(16.dp)) // <-- Never distorts into an egg shape!
-                                            .background(containerColor)
-                                            .bouncyClick {
-                                                item.onOptionSelected(option)
-                                            }
-                                            .padding(
-                                                horizontal = 10.dp,
-                                                vertical = 12.dp
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = item.optionLabel(option),
-                                            color = contentColor,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            textAlign = TextAlign.Center
+                                        val containerColor by animateColorAsState(
+                                            targetValue = if (isSelected)
+                                                MaterialTheme.colorScheme.primary
+                                            else
+                                                Color.Transparent,
+                                            label = "SegmentColor"
                                         )
+
+                                        val contentColor by animateColorAsState(
+                                            targetValue = if (isSelected)
+                                                MaterialTheme.colorScheme.onPrimary
+                                            else
+                                                MaterialTheme.colorScheme.onSurfaceVariant,
+                                            label = "SegmentContentColor"
+                                        )
+
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight() // <-- Matches IntrinsicSize.Min of the Row
+                                                .heightIn(min = 56.dp)
+                                                .clip(RoundedCornerShape(16.dp)) // <-- Never distorts into an egg shape!
+                                                .background(containerColor)
+                                                .bouncyClick {
+                                                    item.onOptionSelected(option)
+                                                }
+                                                .padding(
+                                                    horizontal = 10.dp,
+                                                    vertical = 12.dp
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = item.optionLabel(option),
+                                                color = contentColor,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+
+                                    repeat(columns - rowOptions.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
-
-                                repeat(columns - rowOptions.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
                             }
-                        }
-                }}
+                    }
+                }
             }
         }
     }

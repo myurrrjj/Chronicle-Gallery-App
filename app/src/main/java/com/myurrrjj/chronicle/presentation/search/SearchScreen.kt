@@ -1,20 +1,12 @@
 package com.myurrrjj.chronicle.presentation.search
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +48,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myurrrjj.chronicle.presentation.gallery.GalleryViewModel
 import com.myurrrjj.chronicle.presentation.gallery.components.UniversalMediaGrid
@@ -141,7 +132,7 @@ private fun IndexingOverlay(progress: Float) {
         verticalArrangement = Arrangement.Center
     ) {
 
-    Box(
+        Box(
             modifier = Modifier
                 .size(72.dp)
                 .clip(RoundedCornerShape(24.dp))
@@ -211,13 +202,16 @@ private fun ActiveSearchContent(
         SearchBar(
             query = state.query,
             onQueryChange = { onEvent(SearchEvent.OnQueryChanged(it)) },
-            onSearch = {  },
+            onSearch = { },
             active = true,
             onActiveChange = { if (!it) onNavigateBack() },
             placeholder = { Text("Search photos, videos, dates...") },
             leadingIcon = {
                 IconButton(onClick = onNavigateBack) {
-                    Icon(imageVector = Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back"
+                    )
                 }
             },
             trailingIcon = {
@@ -323,5 +317,6 @@ private fun ActiveSearchContent(
                     }
                 }
             }
-        }    }
+        }
+    }
 }

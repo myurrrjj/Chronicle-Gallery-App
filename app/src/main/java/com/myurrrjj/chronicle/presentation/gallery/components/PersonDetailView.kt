@@ -71,7 +71,7 @@ fun SharedTransitionScope.PersonDetailView(
     modifier: Modifier = Modifier,
     contentBottomPadding: Dp = 0.dp,
     activeSharedMediaId: Long? = null,
-    rangeStartMediaId: Long?= null,
+    rangeStartMediaId: Long? = null,
 
     ) {
     var showEditDialog by remember { mutableStateOf(false) }
@@ -149,8 +149,8 @@ fun SharedTransitionScope.PersonDetailView(
             tabAnimatedVisibilityScope = tabAnimatedVisibilityScope,
             albumAnimatedVisibilityScope = personAnimatedVisibilityScope,
             modifier = Modifier.weight(1f),
-            contentBottomPadding = contentBottomPadding, activeSharedMediaId = activeSharedMediaId
-                   , rangeStartMediaId = rangeStartMediaId,
+            contentBottomPadding = contentBottomPadding, activeSharedMediaId = activeSharedMediaId,
+            rangeStartMediaId = rangeStartMediaId,
         )
     }
 }

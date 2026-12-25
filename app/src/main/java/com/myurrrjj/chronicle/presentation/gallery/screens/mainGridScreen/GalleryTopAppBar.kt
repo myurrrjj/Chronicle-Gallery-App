@@ -1,6 +1,5 @@
 package com.myurrrjj.chronicle.presentation.gallery.screens.mainGridScreen
 
-import androidx.compose.animation.AnimatedVisibility as MotionVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateIntAsState

@@ -4,12 +4,11 @@
 import argparse
 import glob
 import json
+import openpyxl
 import os
 import subprocess
 import sys
 from datetime import datetime
-
-import openpyxl
 from openpyxl.styles import Font
 from openpyxl.utils import column_index_from_string, get_column_letter
 
@@ -196,7 +195,7 @@ def _write_summary_rows(sheet):
         return
     first, last = data_rows[0], data_rows[-1]
     for offset, (label, function) in enumerate(
-        ((BEST_LABEL, "MIN"), (AVG_LABEL, "AVERAGE"))
+            ((BEST_LABEL, "MIN"), (AVG_LABEL, "AVERAGE"))
     ):
         row = last + 1 + offset
         sheet.cell(row=row, column=1, value=label).font = Font(bold=True)

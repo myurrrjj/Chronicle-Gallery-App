@@ -16,5 +16,6 @@ sealed interface InfoSheetState {
         val facesIndexed: Boolean = false,
         val storagePath: String? = null
     ) : InfoSheetState
+
     data class Error(val media: MediaAsset, val message: String) : InfoSheetState
 }

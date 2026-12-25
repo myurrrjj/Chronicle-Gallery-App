@@ -80,7 +80,7 @@ class FaceEmbedder @Inject constructor(
                 )
 
             interpreter?.allocateTensors()
-            interpreter?.let { i->
+            interpreter?.let { i ->
                 val inShape = i.getInputTensor(0).shape()
                 val outShape = i.getOutputTensor(0).shape()
                 require(inShape.contentEquals(intArrayOf(1, 112, 112, 3))) {
@@ -88,7 +88,8 @@ class FaceEmbedder @Inject constructor(
                 }
                 require(outShape.contentEquals(intArrayOf(1, 128))) {
                     "Unexpected output shape: ${outShape.toList()}"
-                }            }
+                }
+            }
 
         } catch (e: Exception) {
             e.printStackTrace()

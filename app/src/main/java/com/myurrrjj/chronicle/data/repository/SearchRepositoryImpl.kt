@@ -103,8 +103,8 @@ class SearchRepositoryImpl @Inject constructor(
 
                 val obsoleteRowIds =
                     (removedMediaIds + changedMedia.map { it.id }).mapNotNull { mediaId ->
-                            previousIndexRows[mediaId]?.rowId
-                        }
+                        previousIndexRows[mediaId]?.rowId
+                    }
 
                 for (batch in obsoleteRowIds.chunked(CHUNK_SIZE)) {
                     currentCoroutineContext().ensureActive()
@@ -211,6 +211,7 @@ class SearchRepositoryImpl @Inject constructor(
             terms = searchableTerms
         )
     }
+
     private fun buildPrefixMatchQuery(raw: String): String {
         val tokens = mutableListOf<String>()
 
@@ -249,6 +250,7 @@ class SearchRepositoryImpl @Inject constructor(
     private fun LocalDate.toSearchDateToken(): String {
         return "chrondate${format(DateTimeFormatter.BASIC_ISO_DATE)}"
     }
+
     private fun parseSearchDate(raw: String): LocalDate? {
         return try {
             when {

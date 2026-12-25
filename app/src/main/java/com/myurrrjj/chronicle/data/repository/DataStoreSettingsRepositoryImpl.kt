@@ -64,11 +64,13 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             videoSeekSeconds = preferences[PreferencesKey.VIDEO_SEEK_SECONDS] ?: 5,
 
             defaultGalleryViewMode = viewMode,
-            faceIndexingPaused = preferences[PreferencesKey.FACE_INDEXING_PAUSED]?:false,
+            faceIndexingPaused = preferences[PreferencesKey.FACE_INDEXING_PAUSED] ?: false,
             faceIndexingOptions = FaceIndexingOptions(
                 schedule = schedule,
-                pauseOnLowBattery = preferences[PreferencesKey.FACE_INDEXING_PAUSE_LOW_BATTERY]?:true,
-                pauseOnLowStorage = preferences[PreferencesKey.FACE_INDEXING_PAUSE_LOW_STORAGE]?:true
+                pauseOnLowBattery = preferences[PreferencesKey.FACE_INDEXING_PAUSE_LOW_BATTERY]
+                    ?: true,
+                pauseOnLowStorage = preferences[PreferencesKey.FACE_INDEXING_PAUSE_LOW_STORAGE]
+                    ?: true
             )
         )
     }

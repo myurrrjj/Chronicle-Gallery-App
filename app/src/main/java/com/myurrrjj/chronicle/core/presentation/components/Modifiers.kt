@@ -15,18 +15,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 
 fun Modifier.bouncyClick(
- enabled :Boolean  = true,
- onClick :() -> Unit
-):Modifier  = composed{
+    enabled: Boolean = true,
+    onClick: () -> Unit
+): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     val scale by animateFloatAsState(
         targetValue = if (isPressed) .92f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
-
-
-    ,label  ="bouncyClick"
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ), label = "bouncyClick"
     )
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -35,10 +35,10 @@ fun Modifier.bouncyClick(
             indication = null,
             enabled = enabled,
             onClick = {
-view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-onClick() }
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClick()
+            }
         )
-
 
 
 }

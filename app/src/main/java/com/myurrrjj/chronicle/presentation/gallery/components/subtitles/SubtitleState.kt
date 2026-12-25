@@ -10,21 +10,20 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 
-data class SubtitleState (
-    val cues : List<Cue> = emptyList()
+data class SubtitleState(
+    val cues: List<Cue> = emptyList()
 )
-
 
 
 @Composable
 fun rememberSubtitleState(
     player: ExoPlayer
-): State<SubtitleState>{
-    val state = remember(player){
+): State<SubtitleState> {
+    val state = remember(player) {
         mutableStateOf(SubtitleState())
     }
-    DisposableEffect(player){
-        val listener = object: Player.Listener{
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
             override fun onCues(cueGroup: CueGroup) {
                 state.value = SubtitleState(cues = cueGroup.cues)
             }

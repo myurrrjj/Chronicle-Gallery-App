@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +84,6 @@ import org.maplibre.spatialk.geojson.Position
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import androidx.compose.ui.platform.LocalLocale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -507,7 +507,12 @@ private fun LocationBlock(location: MediaLocationInfo?) {
 
         if (location != null) {
             Text(
-                text = String.format(Locale.US, "%.4f, %.4f", location.latitude, location.longitude),
+                text = String.format(
+                    Locale.US,
+                    "%.4f, %.4f",
+                    location.latitude,
+                    location.longitude
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

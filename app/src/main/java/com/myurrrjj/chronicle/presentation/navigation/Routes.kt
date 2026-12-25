@@ -8,6 +8,7 @@ sealed interface Route {
 
     @Serializable
     data object DirtyTest : Route
+
     @Serializable
     data class Detail(val mediaId: Long) : Route
 
@@ -15,11 +16,12 @@ sealed interface Route {
     data object Settings : Route
 
     @Serializable
-    data object Search: Route
+    data object Search : Route
 
     @Serializable
     data object PhotoMap : Route
 
-    @Serializable data object FaceLab : Route
+    @Serializable
+    data object FaceLab : Route
 
 }

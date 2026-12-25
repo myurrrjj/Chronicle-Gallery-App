@@ -80,9 +80,10 @@ enum class VideoResizeMode(
         buttonLabel = "Stretch",
         menuLabel = "Stretch to fill"
     );
-    fun next(): VideoResizeMode{
+
+    fun next(): VideoResizeMode {
         val all = entries
-        return all[(ordinal+1)%all.size]
+        return all[(ordinal + 1) % all.size]
     }
 }
 
@@ -145,10 +146,10 @@ fun rememberVideoPlayerState(player: ExoPlayer): State<VideoPlayerState> {
                 state.value =
                     state.value.copy(
                         audioTracks = audioGroups.mapIndexed { index, group ->
-                        trackLabel(
-                            group, index
-                        )
-                    },
+                            trackLabel(
+                                group, index
+                            )
+                        },
                         subtitleTracks = subtitleGroups.mapIndexed { index, group ->
                             trackLabel(
                                 group, index
@@ -288,16 +289,15 @@ fun CustomVideoPlayer(
                             false
                         ) as PlayerView
                     ).apply {
-                useController = false
-                useArtwork = false
-                subtitleView?.visibility = View.GONE
+                    useController = false
+                    useArtwork = false
+                    subtitleView?.visibility = View.GONE
 
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                setBackgroundColor(themeBackgroundColor)
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(themeBackgroundColor)
                     setResizeMode(targetResizeMode)
-
 
 
                 }
@@ -339,7 +339,8 @@ fun CustomVideoPlayer(
                 animatedVisibilityScope = animatedVisibilityScope,
                 isFavorite = isFavorite,
                 onActionClick = onActionClick,
-                mediaControlAlignment = mediaControlAlignment)
+                mediaControlAlignment = mediaControlAlignment
+            )
         }
     }
 }

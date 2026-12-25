@@ -11,7 +11,8 @@
 [![TensorFlow Lite](https://img.shields.io/badge/TFLite-on--device-FF6F00?logo=tensorflow&logoColor=white)](https://www.tensorflow.org/lite)
 [![ML Kit](https://img.shields.io/badge/ML%20Kit-Face%20Detection-34A853)](https://developers.google.com/ml-kit)
 
-Browse, play, organise, search, map, and find people in your library. Your photos, videos and face data never leave the device. No accounts, no uploads, no analytics.
+Browse, play, organise, search, map, and find people in your library. Your photos, videos and face
+data never leave the device. No accounts, no uploads, no analytics.
 
 </div>
 
@@ -19,11 +20,17 @@ Browse, play, organise, search, map, and find people in your library. Your photo
 
 ## Overview
 
-Chronicle is a full local gallery: your photos and videos, grouped the way you actually think about them, wrapped in an interface that moves well and gets out of the way.
+Chronicle is a full local gallery: your photos and videos, grouped the way you actually think about
+them, wrapped in an interface that moves well and gets out of the way.
 
-It is built on a strict MVI architecture with a single source of truth per screen, and the ML work is treated as a first class citizen rather than a bolt-on. Face indexing has real progress, real pause and resume, and survives app kills and reboots. A second background pass extracts GPS coordinates so the same library can be browsed on a map.
+It is built on a strict MVI architecture with a single source of truth per screen, and the ML work
+is treated as a first class citizen rather than a bolt-on. Face indexing has real progress, real
+pause and resume, and survives app kills and reboots. A second background pass extracts GPS
+coordinates so the same library can be browsed on a map.
 
-**Package** `com.myurrrjj.chronicle` · **Min SDK** 26 · **Target SDK** 37 · **Version** 1.4 (code 4) · **Language** Kotlin · **UI** 100% Compose
+**Package** `com.myurrrjj.chronicle` · **Min SDK** 26 · **Target SDK** 37 · **Version** 1.4 (code
+
+4) · **Language** Kotlin · **UI** 100% Compose
 
 ---
 
@@ -33,26 +40,26 @@ It is built on a strict MVI architecture with a single source of truth per scree
 
 Pinch the grid to move between Day, Month and Year grouping.
 
-| Day | Month | Year |
-|:---:|:---:|:---:|
+|                                      Day                                       |                                       Month                                        |                                       Year                                       |
+|:------------------------------------------------------------------------------:|:----------------------------------------------------------------------------------:|:--------------------------------------------------------------------------------:|
 | <img src="docs/screenshots/01-gallery-day.jpg" width="240" alt="Day grouping"> | <img src="docs/screenshots/02-gallery-month.jpg" width="240" alt="Month grouping"> | <img src="docs/screenshots/03-gallery-year.jpg" width="240" alt="Year grouping"> |
 
 ### Albums
 
-| Album grid | Album opened |
-|:---:|:---:|
+|                               Album grid                                |                                  Album opened                                   |
+|:-----------------------------------------------------------------------:|:-------------------------------------------------------------------------------:|
 | <img src="docs/screenshots/04-albums.jpg" width="260" alt="Album grid"> | <img src="docs/screenshots/05-album-detail.jpg" width="260" alt="Album opened"> |
 
 ### Favourites
 
-| Favourites |
-|:---:|
+|                                 Favourites                                  |
+|:---------------------------------------------------------------------------:|
 | <img src="docs/screenshots/06-favourites.jpg" width="300" alt="Favourites"> |
 
 ### Search
 
-| Search |
-|:---:|
+|                               Search                                |
+|:-------------------------------------------------------------------:|
 | <img src="docs/screenshots/07-search.jpg" width="300" alt="Search"> |
 
 ### Video player
@@ -65,21 +72,31 @@ Pinch the grid to move between Day, Month and Year grouping.
 
 ### Browse the whole library
 
-Four tabs: **All**, **Albums**, **Videos**, and **Others** (Favourites or People). Albums are built from your real folder structure via MediaStore bucket names, not a heuristic.
+Four tabs: **All**, **Albums**, **Videos**, and **Others** (Favourites or People). Albums are built
+from your real folder structure via MediaStore bucket names, not a heuristic.
 
-Three grouping modes drive the timeline: **Day**, **Month** and **Year**. Each one changes both the header format (`d MMM yyyy`, `MMMM yyyy`, `yyyy`) and the minimum cell size — 120dp, 80dp and 50dp — so the grid gets denser as you zoom out.
+Three grouping modes drive the timeline: **Day**, **Month** and **Year**. Each one changes both the
+header format (`d MMM yyyy`, `MMMM yyyy`, `yyyy`) and the minimum cell size — 120dp, 80dp and 50dp —
+so the grid gets denser as you zoom out.
 
-**Pinch the grid** to move between them. The gesture is a custom `galleryZoomGesture` with a 1.3x / 0.7x threshold and a haptic tick on every transition, so the change feels deliberate rather than accidental.
+**Pinch the grid** to move between them. The gesture is a custom `galleryZoomGesture` with a 1.3x /
+0.7x threshold and a haptic tick on every transition, so the change feels deliberate rather than
+accidental.
 
 The layout is adaptive: on an expanded-width window the floating tab bar becomes a navigation rail.
 
 ### Find people
 
-On-device face indexing, described in full below. Face detection with ML Kit, 128 dimension embeddings from a TFLite model, and greedy cosine clustering into person groups you can rename and open as their own gallery.
+On-device face indexing, described in full below. Face detection with ML Kit, 128 dimension
+embeddings from a TFLite model, and greedy cosine clustering into person groups you can rename and
+open as their own gallery.
 
 ### Look at a photo
 
-Tap any thumbnail and it flows into the full viewer on a **shared element transition**, keyed per media item. The viewer is a horizontal pager over the current scope, so you can swipe through the album, person or search result you came from. Inside it: pinch and double tap zoom, tap to hide the chrome, and a full metadata sheet.
+Tap any thumbnail and it flows into the full viewer on a **shared element transition**, keyed per
+media item. The viewer is a horizontal pager over the current scope, so you can swipe through the
+album, person or search result you came from. Inside it: pinch and double tap zoom, tap to hide the
+chrome, and a full metadata sheet.
 
 ### Play a video
 
@@ -101,13 +118,17 @@ Long press to enter selection mode, then act on the whole selection at once:
 - **Delete** through MediaStore
 - **Copy** the content URIs to the clipboard (offered only when the selection contains no videos)
 
-Single items additionally get **Edit**, which hands off to any installed editor, and **Info** for the full metadata sheet.
+Single items additionally get **Edit**, which hands off to any installed editor, and **Info** for
+the full metadata sheet.
 
-The contextual bar and floating action bar appear and retreat based on selection and scroll state, so the grid stays clean when you are just looking.
+The contextual bar and floating action bar appear and retreat based on selection and scroll state,
+so the grid stays clean when you are just looking.
 
 ### Inspect a photo
 
-The info sheet is built from staggered animated sections: camera make and model, resolution, and then either megapixels, aperture, exposure, ISO and focal length for photos, or duration, frame rate and bitrate for videos. A location card shows the place name and drops a MapLibre pin.
+The info sheet is built from staggered animated sections: camera make and model, resolution, and
+then either megapixels, aperture, exposure, ISO and focal length for photos, or duration, frame rate
+and bitrate for videos. A location card shows the place name and drops a MapLibre pin.
 
 Details for the current page are prefetched as you swipe, so opening the sheet is usually instant.
 
@@ -121,11 +142,15 @@ An FTS4 index built over the library. It indexes:
 - Favourite status
 - The full date string
 
-Queries are prefix matched per word, so `aug beach` finds beach photos from August. Typing is debounced at 300 ms and results are grouped by the current view mode.
+Queries are prefix matched per word, so `aug beach` finds beach photos from August. Typing is
+debounced at 300 ms and results are grouped by the current view mode.
 
 ### Browse on a map
 
-A MapLibre screen over every geotagged item in the library. Pins are clustered on a grid in Web Mercator pixel space, so they merge as you zoom out and separate as you zoom in. Tapping a cluster of one opens the photo; tapping a cluster of many zooms until it splits. Place names come from a local cache of reverse geocode results.
+A MapLibre screen over every geotagged item in the library. Pins are clustered on a grid in Web
+Mercator pixel space, so they merge as you zoom out and separate as you zoom in. Tapping a cluster
+of one opens the photo; tapping a cluster of many zooms until it splits. Place names come from a
+local cache of reverse geocode results.
 
 ### Make it yours
 
@@ -179,21 +204,33 @@ FaceClusterer          greedy cosine similarity, threshold 0.5
 People tab             covers, counts, rename
 ```
 
-**Batching.** Photos are processed in batches of 20. Each batch commits through a single Room transaction — embeddings, the per photo ledger rows, and the deletions they replace — so a batch is whole or absent.
+**Batching.** Photos are processed in batches of 20. Each batch commits through a single Room
+transaction — embeddings, the per photo ledger rows, and the deletions they replace — so a batch is
+whole or absent.
 
-**Pause and resume** are cooperative, not cancellable. A persisted flag in DataStore is read only at batch boundaries, so a batch of 20 photos always commits whole or not at all. Resume continues from the first photo not in the ledger. Force stop exists as an escape hatch and is safe because the batch commit is a single Room transaction and orphaned embeddings are re-clustered at the start of the next run.
+**Pause and resume** are cooperative, not cancellable. A persisted flag in DataStore is read only at
+batch boundaries, so a batch of 20 photos always commits whole or not at all. Resume continues from
+the first photo not in the ledger. Force stop exists as an escape hatch and is safe because the
+batch commit is a single Room transaction and orphaned embeddings are re-clustered at the start of
+the next run.
 
-**Progress** is a merge of four sources: WorkManager state, the persisted pause flag, live per photo counters held in memory, and durable counts from Room. `FaceIndexingController` is the single owner of every action, shared by both the gallery and settings screens.
+**Progress** is a merge of four sources: WorkManager state, the persisted pause flag, live per photo
+counters held in memory, and durable counts from Room. `FaceIndexingController` is the single owner
+of every action, shared by both the gallery and settings screens.
 
-**Face crops** are written to app private storage as `filesDir/face_crops/{mediaId}_{faceIndex}.jpg` at JPEG quality 95, for the person covers. Reset deletes the database rows and the crop files; your photos are never touched.
+**Face crops** are written to app private storage as `filesDir/face_crops/{mediaId}_{faceIndex}.jpg`
+at JPEG quality 95, for the person covers. Reset deletes the database rows and the crop files; your
+photos are never touched.
 
-**Failures.** An `OutOfMemoryError` stops the run permanently with a resume hint instead of retrying. Other exceptions retry up to three attempts before the run is marked failed.
+**Failures.** An `OutOfMemoryError` stops the run permanently with a resume hint instead of
+retrying. Other exceptions retry up to three attempts before the run is marked failed.
 
 ---
 
 ## How the photo map works
 
-A separate WorkManager pass (`LocationIndexingWorker`) extracts coordinates, because reading GPS tags is expensive enough to keep off the face pipeline:
+A separate WorkManager pass (`LocationIndexingWorker`) extracts coordinates, because reading GPS
+tags is expensive enough to keep off the face pipeline:
 
 ```
 MediaStore
@@ -211,29 +248,31 @@ ReverseGeocodeHelper     one lookup per coordinate bucket, cached in place_cache
 PhotoMapScreen           grid clustered pins, tap to separate, tap to open
 ```
 
-The pass runs in batches of 100, prunes rows for media that no longer exists, and is refreshed by a 12 hour periodic worker. Geocoding is skipped when the device is offline; the pins still render from coordinates alone.
+The pass runs in batches of 100, prunes rows for media that no longer exists, and is refreshed by a
+12 hour periodic worker. Geocoding is skipped when the device is offline; the pins still render from
+coordinates alone.
 
 ---
 
 ## Tech stack
 
-| Area | Choice |
-|---|---|
-| Language | Kotlin 2.3.20 |
-| UI | Jetpack Compose, Material 3 1.5.0-alpha16, Compose BOM 2026.09.00 |
-| Adaptive layout | Material 3 adaptive 1.1.0, window size classes |
-| Architecture | MVI, unidirectional data flow |
-| DI | Dagger Hilt 2.60.1, androidx Hilt 1.3.0 |
-| Local storage | Room 2.8.5, DataStore Preferences 1.2.1 |
-| Image loading | Coil 2.7.0 with a custom MediaStore thumbnail fetcher |
-| Video | Media3 ExoPlayer 1.11.1 |
-| ML | ML Kit face detection 16.1.7, TensorFlow Lite 2.16.1 |
-| Maps | MapLibre Compose 0.18.0, SubsamplingScaleImageView 3.10.0 |
-| Background work | WorkManager 2.11.2 with Hilt integration |
-| Navigation | Navigation Compose 2.9.8, type safe routes |
-| Serialization | kotlinx.serialization 1.8.0 |
-| Coroutines | kotlinx-coroutines 1.10.2, kotlinx-collections-immutable 0.3.8 |
-| Build | AGP 9.1.1, Gradle 9.3.1, JDK 17, KSP 2.3.12 |
+| Area            | Choice                                                            |
+|-----------------|-------------------------------------------------------------------|
+| Language        | Kotlin 2.3.20                                                     |
+| UI              | Jetpack Compose, Material 3 1.5.0-alpha16, Compose BOM 2026.09.00 |
+| Adaptive layout | Material 3 adaptive 1.1.0, window size classes                    |
+| Architecture    | MVI, unidirectional data flow                                     |
+| DI              | Dagger Hilt 2.60.1, androidx Hilt 1.3.0                           |
+| Local storage   | Room 2.8.5, DataStore Preferences 1.2.1                           |
+| Image loading   | Coil 2.7.0 with a custom MediaStore thumbnail fetcher             |
+| Video           | Media3 ExoPlayer 1.11.1                                           |
+| ML              | ML Kit face detection 16.1.7, TensorFlow Lite 2.16.1              |
+| Maps            | MapLibre Compose 0.18.0, SubsamplingScaleImageView 3.10.0         |
+| Background work | WorkManager 2.11.2 with Hilt integration                          |
+| Navigation      | Navigation Compose 2.9.8, type safe routes                        |
+| Serialization   | kotlinx.serialization 1.8.0                                       |
+| Coroutines      | kotlinx-coroutines 1.10.2, kotlinx-collections-immutable 0.3.8    |
+| Build           | AGP 9.1.1, Gradle 9.3.1, JDK 17, KSP 2.3.12                       |
 
 ---
 
@@ -254,7 +293,9 @@ Dependencies point inward. The domain layer knows nothing about Android, Room, o
 
 ### MVI
 
-Every screen has a contract of three types: `State`, `Event`, `Effect`. `BaseViewModel` exposes a `StateFlow<State>`, consumes events from a `SharedFlow`, and emits one shot effects over a `Channel`.
+Every screen has a contract of three types: `State`, `Event`, `Effect`. `BaseViewModel` exposes a
+`StateFlow<State>`, consumes events from a `SharedFlow`, and emits one shot effects over a
+`Channel`.
 
 ```
 UI dispatches Event  ->  ViewModel reduces State  ->  UI recomposes
@@ -265,16 +306,16 @@ UI dispatches Event  ->  ViewModel reduces State  ->  UI recomposes
 
 `GalleryDatabase`, version 7, with eight entities and auto migrations from 5 through 7:
 
-| Table | Purpose |
-|---|---|
-| `favourite_media` | Favourited media ids |
-| `face_embeddings` | One row per detected face: 128 float vector, bounding box, source media |
-| `face_clusters` | One row per person: label, cover embedding, timestamps |
-| `media_person` | Join table, cascade deletes from both parents |
-| `media_processing_status` | The face indexing ledger, one row per processed photo |
-| `search_index` | FTS4 table for search |
-| `media_location` | Coordinates per media item, indexed for map bounds queries |
-| `place_cache` | Reverse geocode results per coordinate bucket |
+| Table                     | Purpose                                                                 |
+|---------------------------|-------------------------------------------------------------------------|
+| `favourite_media`         | Favourited media ids                                                    |
+| `face_embeddings`         | One row per detected face: 128 float vector, bounding box, source media |
+| `face_clusters`           | One row per person: label, cover embedding, timestamps                  |
+| `media_person`            | Join table, cascade deletes from both parents                           |
+| `media_processing_status` | The face indexing ledger, one row per processed photo                   |
+| `search_index`            | FTS4 table for search                                                   |
+| `media_location`          | Coordinates per media item, indexed for map bounds queries              |
+| `place_cache`             | Reverse geocode results per coordinate bucket                           |
 
 Schemas are exported to `app/schemas/`.
 
@@ -334,23 +375,31 @@ cd Chronicle-Gallery-App
 
 ### Build variants
 
-| Variant | Minified | Application ID |
-|---|---|---|
-| `debug` | no | `com.myurrrjj.chronicle.debug` |
-| `release` | R8 + resource shrinking | `com.myurrrjj.chronicle.testRelease` |
-| `benchmark` | R8, same as release | `com.myurrrjj.chronicle.testRelease` |
+| Variant     | Minified                | Application ID                       |
+|-------------|-------------------------|--------------------------------------|
+| `debug`     | no                      | `com.myurrrjj.chronicle.debug`       |
+| `release`   | R8 + resource shrinking | `com.myurrrjj.chronicle.testRelease` |
+| `benchmark` | R8, same as release     | `com.myurrrjj.chronicle.testRelease` |
 
-The suffix lets a debug build sit alongside a release build on one device; release and benchmark share theirs, so installing one replaces the other. Release and benchmark signing both read `keystore.properties` from the repository root (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`); that file is gitignored, so a release build needs it present before Gradle will configure.
+The suffix lets a debug build sit alongside a release build on one device; release and benchmark
+share theirs, so installing one replaces the other. Release and benchmark signing both read
+`keystore.properties` from the repository root (`storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`); that file is gitignored, so a release build needs it present before Gradle will
+configure.
 
 ### The face model
 
-The embedding model is **not** in this repository. It is gitignored and must be added before face indexing will do anything:
+The embedding model is **not** in this repository. It is gitignored and must be added before face
+indexing will do anything:
 
 ```
 app/src/main/assets/sface_embedder_fp32.tflite
 ```
 
-`FaceEmbedder` expects input `[1, 112, 112, 3]` — floats in 0–255, channels in **B, G, R** order — and output `[1, 128]`, and validates both shapes at load time. If the file is missing, the app still runs, but indexing completes with zero faces and no error, so check this first if the People tab stays empty.
+`FaceEmbedder` expects input `[1, 112, 112, 3]` — floats in 0–255, channels in **B, G, R** order —
+and output `[1, 128]`, and validates both shapes at load time. If the file is missing, the app still
+runs, but indexing completes with zero faces and no error, so check this first if the People tab
+stays empty.
 
 ---
 
@@ -358,28 +407,34 @@ app/src/main/assets/sface_embedder_fp32.tflite
 
 Startup and scroll performance are measured, not assumed:
 
-- `baselineprofile1/` generates a baseline profile, which is merged into the main source set and ships in the APK
-- `benchmark/` holds macrobenchmarks: cold startup timing, plus scroll and pinch journeys across Day, Month and Year (`FrameTimingMetric`)
+- `baselineprofile1/` generates a baseline profile, which is merged into the main source set and
+  ships in the APK
+- `benchmark/` holds macrobenchmarks: cold startup timing, plus scroll and pinch journeys across
+  Day, Month and Year (`FrameTimingMetric`)
 - `log_benchmark.py` appends each run to an Excel tracker so regressions are visible across builds
 
-Thumbnails are fetched from MediaStore at bucketed sizes (128 to 512 px) through a custom Coil fetcher, with a 25% memory cache and a 256 MB disk cache, so grid cells never decode more than they display.
+Thumbnails are fetched from MediaStore at bucketed sizes (128 to 512 px) through a custom Coil
+fetcher, with a 25% memory cache and a 256 MB disk cache, so grid cells never decode more than they
+display.
 
 ---
 
 ## Permissions
 
-| Permission | Why |
-|---|---|
-| `READ_MEDIA_IMAGES` | Browsing the full photo library, building albums, indexing |
-| `READ_MEDIA_VIDEO` | The Videos tab and the video timeline |
-| `READ_MEDIA_VISUAL_USER_SELECTED` | Partial access on Android 14 and above |
-| `READ_EXTERNAL_STORAGE` | Same, on API 32 and below only |
-| `ACCESS_MEDIA_LOCATION` | Reading GPS tags from photos whose EXIF Android has redacted |
-| `POST_NOTIFICATIONS` | Indexing progress notification |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | Keeping indexing alive while you leave the app |
-| `INTERNET` | Map tiles and reverse geocoding only — see Privacy |
+| Permission                                           | Why                                                          |
+|------------------------------------------------------|--------------------------------------------------------------|
+| `READ_MEDIA_IMAGES`                                  | Browsing the full photo library, building albums, indexing   |
+| `READ_MEDIA_VIDEO`                                   | The Videos tab and the video timeline                        |
+| `READ_MEDIA_VISUAL_USER_SELECTED`                    | Partial access on Android 14 and above                       |
+| `READ_EXTERNAL_STORAGE`                              | Same, on API 32 and below only                               |
+| `ACCESS_MEDIA_LOCATION`                              | Reading GPS tags from photos whose EXIF Android has redacted |
+| `POST_NOTIFICATIONS`                                 | Indexing progress notification                               |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | Keeping indexing alive while you leave the app               |
+| `INTERNET`                                           | Map tiles and reverse geocoding only — see Privacy           |
 
-A system picker cannot replace the media permissions. Chronicle needs to enumerate the whole library, read folder structure for Albums, and keep persistent access so indexing can run across sessions.
+A system picker cannot replace the media permissions. Chronicle needs to enumerate the whole
+library, read folder structure for Albums, and keep persistent access so indexing can run across
+sessions.
 
 ---
 
@@ -395,18 +450,27 @@ Photos and videos never leave the device, and neither do face embeddings.
 
 Two features do reach the network, and they are worth naming plainly:
 
-- **The photo map** loads its style and tiles from `tiles.openfreemap.org`, so the tile provider sees which part of the world you are looking at. Your photos are not part of that request.
-- **Reverse geocoding** goes through the system `Geocoder` to turn a coordinate into a place name. On most devices that is backed by Google Play services, so the coordinates of a location bucket are sent to it. Results are cached locally, and the lookup is skipped entirely when the device is offline.
+- **The photo map** loads its style and tiles from `tiles.openfreemap.org`, so the tile provider
+  sees which part of the world you are looking at. Your photos are not part of that request.
+- **Reverse geocoding** goes through the system `Geocoder` to turn a coordinate into a place name.
+  On most devices that is backed by Google Play services, so the coordinates of a location bucket
+  are sent to it. Results are cached locally, and the lookup is skipped entirely when the device is
+  offline.
 
-Both are limited to coordinates and map viewport. No photo, video, face embedding or person label is ever transmitted.
+Both are limited to coordinates and map viewport. No photo, video, face embedding or person label is
+ever transmitted.
 
 ---
 
 ## Release builds
 
-Release builds run R8 with resource shrinking. Rules live in `app/proguard-rules.pro` and cover the things that actually break under obfuscation here: kotlinx.serialization route lookups, the WorkManager worker class name, enum names persisted to DataStore, TensorFlow Lite JNI, ML Kit internals, MapLibre, and the `PlayerView` constructor used by layout inflation.
+Release builds run R8 with resource shrinking. Rules live in `app/proguard-rules.pro` and cover the
+things that actually break under obfuscation here: kotlinx.serialization route lookups, the
+WorkManager worker class name, enum names persisted to DataStore, TensorFlow Lite JNI, ML Kit
+internals, MapLibre, and the `PlayerView` constructor used by layout inflation.
 
-`app/build/outputs/mapping/release/mapping.txt` is the only way to read a production stack trace. Archive it with every release.
+`app/build/outputs/mapping/release/mapping.txt` is the only way to read a production stack trace.
+Archive it with every release.
 
 ---
 
@@ -423,14 +487,21 @@ Release builds run R8 with resource shrinking. Rules live in `app/proguard-rules
 
 ## Contributing
 
-Issues and pull requests are welcome. If you are changing the ML pipeline, run the Face Quality Lab first: it takes a labelled photo set, shows every detection decision and quality metric (face size, clipping, Laplacian variance, mean luminance, luminance spread, landmark count), and sweeps cosine thresholds so you can pick one from data rather than by guessing.
+Issues and pull requests are welcome. If you are changing the ML pipeline, run the Face Quality Lab
+first: it takes a labelled photo set, shows every detection decision and quality metric (face size,
+clipping, Laplacian variance, mean luminance, luminance spread, landmark count), and sweeps cosine
+thresholds so you can pick one from data rather than by guessing.
 
-The lab lives in `trial/` and is wired to its own navigation route, but the button that opened it from Settings is currently commented out — re-enable that item in `SettingsScreen.kt` to reach it while working on the pipeline.
+The lab lives in `trial/` and is wired to its own navigation route, but the button that opened it
+from Settings is currently commented out — re-enable that item in `SettingsScreen.kt` to reach it
+while working on the pipeline.
 
 Two small things worth knowing before you change the pipeline:
 
 - The embedding threshold lives in `FaceClusterer.MATCH_THRESHOLD` and is `0.5f`
-- `FaceCropper` falls back to a padded bounding box when landmarks are missing, which means aspect ratio distortion before the 112x112 scale. If faces from odd angles cluster badly, that is the first place to look
+- `FaceCropper` falls back to a padded bounding box when landmarks are missing, which means aspect
+  ratio distortion before the 112x112 scale. If faces from odd angles cluster badly, that is the
+  first place to look
 
 ---
 

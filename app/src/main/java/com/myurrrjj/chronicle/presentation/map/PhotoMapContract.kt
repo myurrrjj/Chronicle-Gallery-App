@@ -1,10 +1,10 @@
 package com.myurrrjj.chronicle.presentation.map
 
 import androidx.compose.runtime.Immutable
-import com.myurrrjj.chronicle.core.indexing.LocationIndexingProgress
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewEvent
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewSideEffect
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewState
+import com.myurrrjj.chronicle.core.work.LocationIndexingProgress
 import com.myurrrjj.chronicle.data.local.dao.GeotaggedPhotoRow
 import com.myurrrjj.chronicle.domain.model.PhotoMapCluster
 import kotlinx.collections.immutable.ImmutableList
@@ -53,6 +53,7 @@ enum class MapPhase { NeedsLocationAccess, Indexing, Empty, Ready }
 fun PhotoMapState.phase(): MapPhase = when {
     permission == GeoPermission.Denied || permission == GeoPermission.Unknown ->
         MapPhase.NeedsLocationAccess
+
     !isLoading && geoTaggedCount == 0 && indexing.isRunning -> MapPhase.Indexing
     !isLoading && geoTaggedCount == 0 -> MapPhase.Empty
     else -> MapPhase.Ready

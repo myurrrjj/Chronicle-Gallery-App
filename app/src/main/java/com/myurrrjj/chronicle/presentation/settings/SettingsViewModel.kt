@@ -1,8 +1,8 @@
 package com.myurrrjj.chronicle.presentation.settings
 
 import androidx.lifecycle.viewModelScope
-import com.myurrrjj.chronicle.core.indexing.FaceIndexingController
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
+import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.catch
@@ -13,8 +13,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
-    private val faceIndexingController: FaceIndexingController
-
+    private val workOrchestrator: GalleryWorkOrchestrator
 ) : BaseViewModel<SettingsEvent, SettingsState, SettingsEffect>() {
 
     init {
@@ -31,16 +30,19 @@ class SettingsViewModel @Inject constructor(
                     settingsRepository.updateAutoPlayVideos(event.isEnabled)
                 }
             }
+
             is SettingsEvent.ChangeVideoSeekSeconds -> {
                 viewModelScope.launch {
                     settingsRepository.updateVideoSeekSeconds(event.seconds)
                 }
             }
+
             is SettingsEvent.ChangeDefaultViewMode -> {
                 viewModelScope.launch {
                     settingsRepository.updateDefaultGalleryViewMode(event.viewMode)
                 }
             }
+
             SettingsEvent.CloseSettings -> {
                 setEffect { SettingsEffect.DismissSheet }
             }
@@ -48,32 +50,39 @@ class SettingsViewModel @Inject constructor(
             SettingsEvent.OpenFaceIndexingSheet -> {
                 setState { copy(showFaceIndexingSheet = true) }
             }
+
             SettingsEvent.DismissFaceIndexingSheet -> {
                 setState { copy(showFaceIndexingSheet = false) }
             }
+
             is SettingsEvent.StartFaceIndexing -> {
                 setState { copy(showFaceIndexingSheet = false) }
                 viewModelScope.launch {
-                    faceIndexingController.start(event.options)
+                    workOrchestrator.startFaceIndexing(event.options)
                 }
             }
+
             is SettingsEvent.ChangeFaceIndexingOptions -> {
 
                 viewModelScope.launch {
-                    faceIndexingController.updateOptions(event.options)
+                    workOrchestrator.updateFaceIndexingOptions(event.options)
                 }
             }
+
             SettingsEvent.PauseFaceIndexing -> {
-                viewModelScope.launch { faceIndexingController.pause() }
+                viewModelScope.launch { workOrchestrator.pauseFaceIndexing() }
             }
+
             SettingsEvent.ResumeFaceIndexing -> {
-                viewModelScope.launch { faceIndexingController.resume() }
+                viewModelScope.launch { workOrchestrator.resumeFaceIndexing() }
             }
+
             SettingsEvent.ForceStopFaceIndexing -> {
-                viewModelScope.launch { faceIndexingController.forceStop() }
+                viewModelScope.launch { workOrchestrator.forceStopFaceIndexing() }
             }
+
             SettingsEvent.ResetFaceIndexing -> {
-                viewModelScope.launch { faceIndexingController.reset() }
+                viewModelScope.launch { workOrchestrator.resetFaceIndexing() }
             }
         }
     }
@@ -97,9 +106,10 @@ class SettingsViewModel @Inject constructor(
                 }
         }
     }
+
     private fun observeFaceIndexing() {
         viewModelScope.launch {
-            faceIndexingController.progress.collect { progress ->
+            workOrchestrator.faceProgress.collect { progress ->
                 setState { copy(faceIndexing = progress) }
             }
         }

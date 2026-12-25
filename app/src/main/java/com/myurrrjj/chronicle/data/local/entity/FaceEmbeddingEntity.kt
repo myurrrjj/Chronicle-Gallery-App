@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 import androidx.room.TypeConverters
 import com.myurrrjj.chronicle.data.local.converters.Converters
 
-@Entity(tableName = "face_embeddings", indices  =[Index("mediaId")])
+@Entity(tableName = "face_embeddings", indices = [Index("mediaId")])
 @TypeConverters(Converters::class)
 data class FaceEmbeddingEntity(
     @PrimaryKey(autoGenerate = true)
@@ -18,10 +18,9 @@ data class FaceEmbeddingEntity(
     val boundsTop: Float,
     val boundsRight: Float,
     val boundsBottom: Float,
-    val processedAt:Long = System.currentTimeMillis()
+    val processedAt: Long = System.currentTimeMillis()
 
-    )
-{
+) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (javaClass != other?.javaClass) return false
@@ -51,5 +50,6 @@ data class FaceEmbeddingEntity(
         result = 31 * result + boundsRight.hashCode()
         result = 31 * result + boundsBottom.hashCode()
         result = 31 * result + processedAt.hashCode()
-        return result    }
+        return result
+    }
 }

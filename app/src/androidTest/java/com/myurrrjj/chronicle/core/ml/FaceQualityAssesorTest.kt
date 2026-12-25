@@ -1,4 +1,3 @@
-
 package com.myurrrjj.chronicle.core.ml
 
 import android.graphics.Bitmap

@@ -71,7 +71,8 @@ fun UniversalMediaGrid(
     contentStartPadding: Dp = 0.dp,
     activeSharedMediaId: Long? = null,
     openedAlbumCoverId: Long? = null,
-    rangeStartMediaId: Long? = null
+    rangeStartMediaId: Long? = null,
+    onScrollStateChanged: (Boolean) -> Unit = {}
 ) {
     val spacing = 2.dp
     val sidePadding = 2.dp
@@ -124,6 +125,13 @@ fun UniversalMediaGrid(
             delay(150L.milliseconds)
             upgradeIds.value = visibleIds
         }
+    }
+
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.isScrollInProgress }
+            .collect { scrolling ->
+                onScrollStateChanged(scrolling)
+            }
     }
 
     var placementAnimationsEnabled by remember(currentViewMode) {
