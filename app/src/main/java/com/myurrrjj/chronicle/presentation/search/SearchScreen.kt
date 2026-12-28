@@ -1,6 +1,5 @@
 package com.myurrrjj.chronicle.presentation.search
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
@@ -13,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -93,14 +91,14 @@ fun SearchScreen(
 
     LaunchedEffect(galleryViewModel, viewModel) {
         galleryViewModel.uiState.map {
-                if (it.configState.hasPermission) {
-                    it.contentState.masterMediaList
-                } else {
-                    emptyList()
-                }
-        }.distinctUntilChanged().collect { media ->
-                viewModel.updateMedia(media)
+            if (it.configState.hasPermission) {
+                it.contentState.masterMediaList
+            } else {
+                emptyList()
             }
+        }.distinctUntilChanged().collect { media ->
+            viewModel.updateMedia(media)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -214,20 +212,14 @@ private fun ActiveSearchContent(
     val canClear = state.query.isNotEmpty() || state.selectedClusterIds.isNotEmpty()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        val modifier1 = Modifier.fillMaxWidth()
-        val colors1 = SearchBarDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surface
-        )
         SearchBar(
             inputField = {
                 SearchBarDefaults.InputField(
-                    textFieldState = textFieldState,
-                    searchBarState = searchBarState,
+                    query = state.query,
+                    onQueryChange = { onEvent(SearchEvent.OnQueryChanged(it)) },
                     onSearch = { },
-                    modifier = modifier1,
-                    enabled = COMPILED_CODE,
-                    readOnly = readOnly,
-                    textStyle = textStyle,
+                    expanded = true,
+                    onExpandedChange = { if (!it) onNavigateBack() },
                     placeholder = { Text("Search people, photos, videos, dates...") },
                     leadingIcon = {
                         IconButton(onClick = onNavigateBack) {
@@ -246,145 +238,133 @@ private fun ActiveSearchContent(
                                 )
                             }
                         }
-                    },
-                    prefix = prefix,
-                    suffix = suffix,
-                    inputTransformation = inputTransformation,
-                    outputTransformation = outputTransformation,
-                    scrollState = scrollState,
-                    shape = COMPILED_CODE,
-                    colors = colors1,
-                    interactionSource = COMPILED_CODE,
-                    keyboardOptions = keyboardOptions,
-                    lineLimits = lineLimits,
+                    }
                 )
             },
             expanded = true,
             onExpandedChange = { if (!it) onNavigateBack() },
-            modifier = modifier1,
-            shape = COMPILED_CODE,
-            colors = colors1,
-            tonalElevation = COMPILED_CODE,
-            shadowElevation = COMPILED_CODE,
-            windowInsets = COMPILED_CODE,
-            content = fun ColumnScope.() {
-                Column(modifier = Modifier.fillMaxSize()) {
+            colors = SearchBarDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
 
-                    if (state.isIndexing) {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth()
+                if (state.isIndexing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "Updating search index...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(
+                            horizontal = 16.dp, vertical = 8.dp
                         )
-
-                        Text(
-                            text = "Updating search index...",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(
-                                horizontal = 16.dp, vertical = 8.dp
-                            )
-                        )
-                    } else if (state.indexingError != null) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = state.indexingError,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            TextButton(
-                                onClick = {
-                                    onEvent(SearchEvent.RetryIndexing)
-                                }) {
-                                Text("Retry")
-                            }
-                        }
-                    }
-
-                    if (state.namedPeople.isNotEmpty()) {
-                        PeopleChipsRow(
-                            people = state.namedPeople,
-                            selectedIds = state.selectedClusterIds,
-                            showOnlyToggle = state.hasActivePeopleFilter,
-                            onlySelected = state.isExclusiveActive,
-                            onTogglePerson = { onEvent(SearchEvent.TogglePersonChip(it)) },
-                            onToggleOnly = { onEvent(SearchEvent.ToggleExclusiveOnly) })
-                    }
-
-                    if (state.ambiguousMatches.isNotEmpty()) {
-                        HomonymDisambiguationSection(
-                            matches = state.ambiguousMatches,
-                            disambiguations = state.disambiguations,
-                            onSelect = { name, id ->
-                                onEvent(SearchEvent.SelectDisambiguation(name, id))
-                            })
-                    }
-
-                    if (state.hasActivePeopleFilter && state.unindexedPhotoCount > 0) {
-                        Text(
-                            text = "${state.unindexedPhotoCount} photos haven't been scanned for faces yet",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    Box(
+                    )
+                } else if (state.indexingError != null) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
                             .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (state.searchError != null) {
-                            Text(
-                                text = state.searchError,
-                                color = MaterialTheme.colorScheme.error,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(24.dp)
-                            )
-                        } else {
-                            UniversalMediaGrid(
-                                groupedMedia = state.groupedResults,
-                                currentViewMode = state.currentViewMode,
-                                gridState = gridState,
-                                selectionMode = false,
-                                selectedMediaIds = persistentSetOf(),
-                                onMediaClick = {
-                                    onEvent(SearchEvent.OnMediaClicked(it))
-                                },
-                                onToggleSelection = {},
-                                onEnterSelectionMode = {},
-                                onViewModeChanged = {
-                                    onEvent(SearchEvent.ChangeViewMode(it))
-                                },
-                                sharedTransitionScope = sharedTransitionScope,
-                                tabAnimatedVisibilityScope = animatedVisibilityScope,
-                                albumAnimatedVisibilityScope = animatedVisibilityScope
-                            )
-                        }
+                        Text(
+                            text = state.indexingError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
 
-                        AnimatedVisibility(
-                            visible = state.isSearching,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 32.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp), strokeWidth = 3.dp
-                            )
+                        TextButton(
+                            onClick = {
+                                onEvent(SearchEvent.RetryIndexing)
+                            }) {
+                            Text("Retry")
                         }
                     }
                 }
-            },
-        )
+
+                if (state.namedPeople.isNotEmpty()) {
+                    PeopleChipsRow(
+                        people = state.namedPeople,
+                        selectedIds = state.selectedClusterIds,
+                        showOnlyToggle = state.hasActivePeopleFilter,
+                        onlySelected = state.isExclusiveActive,
+                        onTogglePerson = { onEvent(SearchEvent.TogglePersonChip(it)) },
+                        onToggleOnly = { onEvent(SearchEvent.ToggleExclusiveOnly) })
+                }
+
+                if (state.ambiguousMatches.isNotEmpty()) {
+                    HomonymDisambiguationSection(
+                        matches = state.ambiguousMatches,
+                        disambiguations = state.disambiguations,
+                        onSelect = { name, id ->
+                            onEvent(SearchEvent.SelectDisambiguation(name, id))
+                        })
+                }
+
+                if (state.hasActivePeopleFilter && state.unindexedPhotoCount > 0) {
+                    Text(
+                        text = "${state.unindexedPhotoCount} photos haven't been scanned for faces yet",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    if (state.searchError != null) {
+                        Text(
+                            text = state.searchError,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp)
+                        )
+                    } else {
+                        UniversalMediaGrid(
+                            groupedMedia = state.groupedResults,
+                            currentViewMode = state.currentViewMode,
+                            gridState = gridState,
+                            selectionMode = false,
+                            selectedMediaIds = persistentSetOf(),
+                            onMediaClick = {
+                                onEvent(SearchEvent.OnMediaClicked(it))
+                            },
+                            onToggleSelection = {},
+                            onEnterSelectionMode = {},
+                            onViewModeChanged = {
+                                onEvent(SearchEvent.ChangeViewMode(it))
+                            },
+                            sharedTransitionScope = sharedTransitionScope,
+                            tabAnimatedVisibilityScope = animatedVisibilityScope,
+                            albumAnimatedVisibilityScope = animatedVisibilityScope
+                        )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.isSearching,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 32.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(32.dp), strokeWidth = 3.dp
+                        )
+                    }
+                }
+            }
+        }
+
     }
 }
 

@@ -11,7 +11,7 @@ material3 = "1.5.0-alpha16"
 material3Adaptive = "1.1.0"
 materialIconsExtended = "1.7.8"
 material = "1.13.0"
-
+litertlm = "0.20.0"
 navigationCompose = "2.9.8"
 room = "2.8.5"
 work = "2.11.2"
@@ -81,6 +81,7 @@ androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplaye
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.ref = "hilt" }
 androidx-hilt-common = { group = "androidx.hilt", name = "hilt-common", version.ref = "hiltAndroidx" }

@@ -30,6 +30,8 @@
     static <1>$Companion Companion;
 }
 
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
 -if @kotlinx.serialization.Serializable class ** {
     static **$* *;
 }
