@@ -2,6 +2,7 @@ package com.myurrrjj.chronicle.domain.repository
 
 import com.myurrrjj.chronicle.domain.model.AppSettings
 import com.myurrrjj.chronicle.domain.model.FaceIndexingOptions
+import com.myurrrjj.chronicle.domain.model.FaceIndexingSchedule
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import kotlinx.coroutines.flow.Flow
 
@@ -15,5 +16,9 @@ interface SettingsRepository {
 
     suspend fun updateFaceIndexingOptions(options: FaceIndexingOptions)
 
+    suspend fun setSemanticSearchEnabled(enabled: Boolean)
+    suspend fun setSemanticIndexingPaused(paused: Boolean)
+    suspend fun setSemanticDownloadWifiOnly(wifiOnly: Boolean)
+    suspend fun setSemanticIndexingSchedule(schedule: FaceIndexingSchedule)
 
 }

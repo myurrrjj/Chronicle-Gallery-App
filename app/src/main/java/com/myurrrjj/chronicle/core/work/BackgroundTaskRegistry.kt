@@ -2,6 +2,10 @@ package com.myurrrjj.chronicle.core.work
 
 import com.myurrrjj.chronicle.domain.model.FaceIndexingProgress
 import com.myurrrjj.chronicle.domain.model.FaceIndexingStatus
+import com.myurrrjj.chronicle.domain.model.ModelDownloadProgress
+import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
+import com.myurrrjj.chronicle.domain.model.SemanticIndexingProgress
+import com.myurrrjj.chronicle.domain.model.SemanticIndexingStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,9 +35,11 @@ data class BackgroundTasksSnapshot(
     val location: LocationIndexingProgress = LocationIndexingProgress(),
     val search: SearchIndexingStatus = SearchIndexingStatus(),
     val thumbnails: ThumbnailWarmupProgress = ThumbnailWarmupProgress(),
+    val modelDownload: ModelDownloadProgress = ModelDownloadProgress(),
+    val semantic: SemanticIndexingProgress = SemanticIndexingProgress()
 
 
-    )
+)
 
 
 @Singleton
@@ -54,6 +60,12 @@ class BackgroundTaskRegistry @Inject constructor(
 
     private val _thumbnailState = MutableStateFlow(ThumbnailWarmupProgress())
     val thumbnailState: StateFlow<ThumbnailWarmupProgress> = _thumbnailState.asStateFlow()
+
+    private val _modelDownloadState = MutableStateFlow(ModelDownloadProgress())
+    val modelDownloadState: StateFlow<ModelDownloadProgress> = _modelDownloadState.asStateFlow()
+
+    private val _semanticState = MutableStateFlow(SemanticIndexingProgress())
+    val semanticState: StateFlow<SemanticIndexingProgress> = _semanticState.asStateFlow()
 
 
     //FACE INDEXING
@@ -143,10 +155,7 @@ class BackgroundTaskRegistry @Inject constructor(
     //LOCATION INDEXING
     fun beginLocation(total: Int, processed: Int) {
         val next = LocationIndexingProgress(
-            isRunning = true,
-            processed = processed,
-            total = total,
-            message = null
+            isRunning = true, processed = processed, total = total, message = null
         )
         _locationState.value = next
         _snapshot.update { it.copy(location = next) }
@@ -179,15 +188,136 @@ class BackgroundTaskRegistry @Inject constructor(
         _snapshot.update { it.copy(search = next) }
     }
 
+
     //THUMBNAIL
     fun reportThumbnails(isRunning: Boolean, processed: Int, total: Int) {
         val next = ThumbnailWarmupProgress(
-            isRunning = isRunning,
-            processed = processed,
-            total = total
+            isRunning = isRunning, processed = processed, total = total
         )
         _thumbnailState.value = next
         _snapshot.update { it.copy(thumbnails = next) }
+    }
+
+
+    //SEMANTIC SEARCH
+    fun queueModelDownload() {
+        _modelDownloadState.update {
+            it.copy(status = ModelDownloadStatus.QUEUED, error = null)
+        }
+        _snapshot.update { it.copy(modelDownload = _modelDownloadState.value) }
+    }
+
+    fun reportModelDownload(bytesDownloaded: Long, totalBytes: Long) {
+        _modelDownloadState.update {
+            it.copy(
+                status = ModelDownloadStatus.DOWNLOADING,
+                bytesDownloaded = bytesDownloaded,
+                totalBytes = if (totalBytes > 0L) totalBytes else it.totalBytes,
+                error = null
+            )
+        }
+        _snapshot.update { it.copy(modelDownload = _modelDownloadState.value) }
+    }
+
+    fun completeModelDownload(totalBytes: Long) {
+        _modelDownloadState.update {
+            it.copy(
+                status = ModelDownloadStatus.DOWNLOADED,
+                bytesDownloaded = totalBytes,
+                totalBytes = totalBytes,
+                error = null
+            )
+        }
+        _snapshot.update { it.copy(modelDownload = _modelDownloadState.value) }
+    }
+
+    fun failModelDownload(message: String) {
+        _modelDownloadState.update {
+            it.copy(status = ModelDownloadStatus.FAILED, error = message)
+        }
+        _snapshot.update { it.copy(modelDownload = _modelDownloadState.value) }
+    }
+
+    fun resetModelDownload() {
+        val fresh = ModelDownloadProgress()
+        _modelDownloadState.value = fresh
+        _snapshot.update { it.copy(modelDownload = fresh) }
+    }
+
+    fun beginSemantic(total: Int, processed: Int) {
+        val next = SemanticIndexingProgress(
+            status = SemanticIndexingStatus.RUNNING, processed = processed, total = total
+        )
+        _semanticState.value = next
+        _snapshot.update { it.copy(semantic = next) }
+    }
+
+    fun reportSemantic(processed: Int, total: Int, currentItem: String?) {
+        _semanticState.update {
+            it.copy(
+                status = SemanticIndexingStatus.RUNNING,
+                processed = processed,
+                total = total,
+                currentItem = currentItem,
+                message = null
+            )
+        }
+        _snapshot.update { it.copy(semantic = _semanticState.value) }
+    }
+
+    fun requestSemanticPause() {
+        _semanticState.update {
+            it.copy(
+                status = SemanticIndexingStatus.PAUSING, message = "Finishing the current batch…"
+            )
+        }
+        _snapshot.update { it.copy(semantic = _semanticState.value) }
+    }
+
+    fun confirmSemanticPaused(processed: Int, total: Int, message: String? = null) {
+        _semanticState.update {
+            it.copy(
+                status = SemanticIndexingStatus.PAUSED,
+                processed = processed,
+                total = total,
+                currentItem = null,
+                message = message
+            )
+        }
+        _snapshot.update { it.copy(semantic = _semanticState.value) }
+    }
+
+    fun setSemanticStatus(status: SemanticIndexingStatus, message: String? = null) {
+        _semanticState.update { it.copy(status = status, message = message) }
+        _snapshot.update { it.copy(semantic = _semanticState.value) }
+    }
+
+    fun completeSemantic(total: Int) {
+        _semanticState.update {
+            it.copy(
+                status = SemanticIndexingStatus.COMPLETED,
+                processed = total,
+                total = total,
+                currentItem = null,
+                message = null
+            )
+        }
+        _snapshot.update { it.copy(semantic = _semanticState.value) }
+    }
+
+    fun failSemantic(message: String) {
+        _semanticState.update {
+            it.copy(
+                status = SemanticIndexingStatus.FAILED, currentItem = null, message = message
+            )
+        }
+        _snapshot.update { it.copy(semantic = _semanticState.value) }
+    }
+
+    fun resetSemantic() {
+        val fresh = SemanticIndexingProgress()
+        _semanticState.value = fresh
+        _snapshot.update { it.copy(semantic = fresh) }
     }
 
 

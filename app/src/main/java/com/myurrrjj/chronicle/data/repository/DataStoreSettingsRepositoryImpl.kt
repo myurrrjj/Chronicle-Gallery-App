@@ -32,6 +32,11 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             booleanPreferencesKey("face_indexing_pause_low_battery")
         val FACE_INDEXING_PAUSE_LOW_STORAGE =
             booleanPreferencesKey("face_indexing_pause_low_storage")
+        val SEMANTIC_SEARCH_ENABLED = booleanPreferencesKey("semantic_search_enabled")
+        val SEMANTIC_INDEXING_PAUSED = booleanPreferencesKey("semantic_indexing_paused")
+        val SEMANTIC_DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("semantic_download_wifi_only")
+        val SEMANTIC_INDEXING_SCHEDULE = stringPreferencesKey("semantic_indexing_schedule")
+
     }
 
     override val settings: Flow<AppSettings> = dataStore.data.catch { exception ->
@@ -59,6 +64,14 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             FaceIndexingSchedule.MANUAL_ONLY
         }
 
+        val semanticScheduleString = preferences[PreferencesKey.SEMANTIC_INDEXING_SCHEDULE]
+            ?: FaceIndexingSchedule.WHILE_CHARGING.name
+        val semanticSchedule = try {
+            FaceIndexingSchedule.valueOf(semanticScheduleString)
+        } catch (e: Exception) {
+            FaceIndexingSchedule.WHILE_CHARGING
+        }
+
         AppSettings(
             autoPlayVideo = autoPlay,
             videoSeekSeconds = preferences[PreferencesKey.VIDEO_SEEK_SECONDS] ?: 5,
@@ -71,7 +84,13 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
                     ?: true,
                 pauseOnLowStorage = preferences[PreferencesKey.FACE_INDEXING_PAUSE_LOW_STORAGE]
                     ?: true
-            )
+            ),
+            semanticSearchEnabled = preferences[PreferencesKey.SEMANTIC_SEARCH_ENABLED] ?: false,
+            semanticIndexingPaused = preferences[PreferencesKey.SEMANTIC_INDEXING_PAUSED] ?: false,
+            semanticDownloadWifiOnly = preferences[PreferencesKey.SEMANTIC_DOWNLOAD_WIFI_ONLY]
+                ?: true,
+            semanticIndexingSchedule = semanticSchedule
+
         )
     }
 
@@ -107,4 +126,29 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             preferences[PreferencesKey.FACE_INDEXING_PAUSE_LOW_STORAGE] = options.pauseOnLowStorage
         }
     }
+
+    override suspend fun setSemanticSearchEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.SEMANTIC_SEARCH_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun setSemanticIndexingPaused(paused: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.SEMANTIC_INDEXING_PAUSED] = paused
+        }
+    }
+
+    override suspend fun setSemanticDownloadWifiOnly(wifiOnly: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.SEMANTIC_DOWNLOAD_WIFI_ONLY] = wifiOnly
+        }
+    }
+
+    override suspend fun setSemanticIndexingSchedule(schedule: FaceIndexingSchedule) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.SEMANTIC_INDEXING_SCHEDULE] = schedule.name
+        }
+    }
+
 }

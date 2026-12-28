@@ -6,7 +6,11 @@ data class AppSettings(
     val videoSeekSeconds: Int = 5,
     val defaultGalleryViewMode: GalleryViewMode = GalleryViewMode.DAY,
     val faceIndexingPaused: Boolean = false,
-    val faceIndexingOptions: FaceIndexingOptions = FaceIndexingOptions()
+    val faceIndexingOptions: FaceIndexingOptions = FaceIndexingOptions(),
+    val semanticSearchEnabled: Boolean = false,
+    val semanticIndexingPaused: Boolean = false,
+    val semanticDownloadWifiOnly: Boolean = true,
+    val semanticIndexingSchedule: FaceIndexingSchedule = FaceIndexingSchedule.WHILE_CHARGING
 
 
 )

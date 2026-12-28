@@ -26,6 +26,6 @@ object SemanticModelConfig {
 
     fun isModelDownloaded(context: Context): Boolean {
         val file = modelFile(context)
-        return file.exists() && file.length() > 100L * 1024L * 1024L
+        return file.exists() && file.length() > 300L * 1024L * 1024L
     }
 }

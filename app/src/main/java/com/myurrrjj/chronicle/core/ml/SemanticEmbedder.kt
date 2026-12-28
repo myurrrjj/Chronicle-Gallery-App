@@ -115,6 +115,7 @@ class SemanticEmbedder @Inject constructor(
     private fun tryCreateEngine(
         modelPath: String, cacheDir: String, backend: Backend, visionBackend: Backend
     ): EmbeddingEngine? {
+        var candidate: EmbeddingEngine? = null
         return try {
             val config = EmbeddingEngineConfig(
                 modelPath = modelPath,
@@ -122,11 +123,17 @@ class SemanticEmbedder @Inject constructor(
                 visionBackend = visionBackend,
                 cacheDir = cacheDir
             )
-            val candidate = EmbeddingEngine(config)
-            candidate.initialize()
-            candidate
-        } catch (e: Throwable) {
+            val created = EmbeddingEngine(config)
+            candidate = created
+            created.initialize()
+            created
+        } catch (e: Exception) {
             Log.w(TAG, "Failed to initialize EmbeddingEngine with $backend", e)
+            runCatching { candidate?.close() }
+            null
+        } catch (e: LinkageError) {
+            Log.w(TAG, "EmbeddingEngine native library unavailable for $backend", e)
+            runCatching { candidate?.close() }
             null
         }
     }
