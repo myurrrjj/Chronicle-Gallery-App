@@ -10,7 +10,7 @@ sealed interface Route {
     data object DirtyTest : Route
 
     @Serializable
-    data class Detail(val mediaId: Long) : Route
+    data class Detail(val mediaId: Long, val initialSeekMs: Long? = null) : Route
 
     @Serializable
     data object Settings : Route

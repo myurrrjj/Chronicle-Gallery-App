@@ -127,7 +127,7 @@ fun FaceIndexingProgressCard(
 
                 Text(
                     text = if (isCompleted) {
-                        "${numberFormat.format(progress.processed)} photos indexed"
+                        "${numberFormat.format(progress.processed)} items indexed"
                     } else {
                         statusTitle(progress)
                     },
@@ -200,7 +200,7 @@ fun FaceIndexingProgressCard(
 
                 Text(
                     text = "${numberFormat.format(progress.processed)} / " +
-                            "${numberFormat.format(progress.total)} photos · " +
+                            "${numberFormat.format(progress.total)} items · " +
                             "${numberFormat.format(progress.facesFound)} faces · " +
                             "${progress.percentage}%",
                     style = MaterialTheme.typography.bodySmall,
@@ -234,14 +234,14 @@ private fun statusTitle(progress: FaceIndexingProgress): String = when (progress
     FaceIndexingStatus.RUNNING -> "Finding people…"
     FaceIndexingStatus.PAUSING -> "Pausing…"
     FaceIndexingStatus.PAUSED -> "Paused"
-    FaceIndexingStatus.COMPLETED -> "All photos indexed"
+    FaceIndexingStatus.COMPLETED -> "All items indexed"
     FaceIndexingStatus.FAILED -> "Indexing stopped"
 }
 
 private fun statusSubtitle(progress: FaceIndexingProgress): String? = when (progress.status) {
     FaceIndexingStatus.RUNNING -> progress.currentItem?.let { "Scanning $it" }
     FaceIndexingStatus.PAUSING -> progress.message ?: "Finishing the current batch…"
-    FaceIndexingStatus.PAUSED -> "${progress.pending} photos left. Resume whenever you like — nothing is lost."
+    FaceIndexingStatus.PAUSED -> "${progress.pending} items left. Resume whenever you like — nothing is lost."
     FaceIndexingStatus.QUEUED -> progress.message ?: "Waiting for the device to be ready"
     FaceIndexingStatus.COMPLETED -> null
     FaceIndexingStatus.FAILED -> progress.message ?: "Tap Resume to continue."

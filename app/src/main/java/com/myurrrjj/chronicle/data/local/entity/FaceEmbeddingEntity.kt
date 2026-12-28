@@ -1,5 +1,6 @@
 package com.myurrrjj.chronicle.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -18,8 +19,9 @@ data class FaceEmbeddingEntity(
     val boundsTop: Float,
     val boundsRight: Float,
     val boundsBottom: Float,
-    val processedAt: Long = System.currentTimeMillis()
-
+    val processedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0")
+    val timestampMs: Long = 0L
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -36,6 +38,7 @@ data class FaceEmbeddingEntity(
         if (boundsRight != other.boundsRight) return false
         if (boundsBottom != other.boundsBottom) return false
         if (processedAt != other.processedAt) return false
+        if (timestampMs != other.timestampMs) return false
 
         return true
     }
@@ -50,6 +53,7 @@ data class FaceEmbeddingEntity(
         result = 31 * result + boundsRight.hashCode()
         result = 31 * result + boundsBottom.hashCode()
         result = 31 * result + processedAt.hashCode()
+        result = 31 * result + timestampMs.hashCode()
         return result
     }
 }

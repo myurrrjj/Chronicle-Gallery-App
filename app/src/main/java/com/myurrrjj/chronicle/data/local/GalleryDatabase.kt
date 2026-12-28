@@ -36,14 +36,15 @@ import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
         SemanticEmbeddingEntity::class,
         SemanticProcessingStatusEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7),
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
-        AutoMigration(9, 10)
+        AutoMigration(9, 10),
+        AutoMigration(10, 11)
 
     ]
 )

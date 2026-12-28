@@ -221,6 +221,7 @@ interface FaceDao {
         """
         SELECT e.embeddingId AS embeddingId,
                e.faceIndex AS faceIndex,
+               e.timestampMs AS timestampMs,
                fc.clusterId AS clusterId,
                fc.personLabel AS personLabel
         FROM face_embeddings e

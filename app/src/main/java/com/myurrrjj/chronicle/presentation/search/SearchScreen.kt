@@ -307,7 +307,7 @@ private fun ActiveSearchContent(
 
                 if (state.hasActivePeopleFilter && state.unindexedPhotoCount > 0) {
                     Text(
-                        text = "${state.unindexedPhotoCount} photos haven't been scanned for faces yet",
+                        text = "${state.unindexedPhotoCount} items haven't been scanned for faces yet",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)

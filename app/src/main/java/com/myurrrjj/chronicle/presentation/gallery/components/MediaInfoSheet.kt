@@ -186,8 +186,7 @@ private fun DetailContent(state: InfoSheetState.Success) {
         StaggeredAnimatedSection(index = 2) {
             PeopleSection(
                 faces = state.faces,
-                indexed = state.facesIndexed,
-                isVideo = media.isVideo
+                indexed = state.facesIndexed
             )
         }
 
@@ -326,7 +325,7 @@ private fun InfoSection(
 }
 
 @Composable
-private fun PeopleSection(faces: List<MediaFace>, indexed: Boolean, isVideo: Boolean) {
+private fun PeopleSection(faces: List<MediaFace>, indexed: Boolean) {
     InfoSection(
         title = "People",
         icon = Icons.Rounded.People,
@@ -352,9 +351,8 @@ private fun PeopleSection(faces: List<MediaFace>, indexed: Boolean, isVideo: Boo
         if (faces.isEmpty()) {
             Text(
                 text = when {
-                    isVideo -> "Videos are not face-indexed."
-                    indexed -> "No people were detected in this photo."
-                    else -> "This photo hasn't been through face indexing yet."
+                    indexed -> "No people were detected here."
+                    else -> "This hasn't been through face indexing yet."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -428,7 +426,23 @@ private fun FaceBubble(face: MediaFace) {
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
+        if (face.timestampMs > 0L) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = formatFaceTimestamp(face.timestampMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
+}
+
+private fun formatFaceTimestamp(timestampMs: Long): String {
+    val totalSeconds = timestampMs / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    val secondsText = if (seconds < 10) "0$seconds" else seconds.toString()
+    return "$minutes:$secondsText"
 }
 
 @Composable

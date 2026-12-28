@@ -221,32 +221,36 @@ fun SemanticSearchCard(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (running) {
+                        if (enabled && running) {
                             FilledTonalButton(onClick = onPause) { Text("Pause") }
-                        } else if (indexing.pending > 0 || indexing.total == 0) {
+                        } else if (enabled && (indexing.pending > 0 || indexing.total == 0)) {
                             FilledTonalButton(onClick = onResume) {
                                 Text(if (indexing.processed > 0) "Continue" else "Start indexing")
                             }
                         }
-                        TextButton(onClick = onReindex) { Text("Re-index") }
+                        if (enabled) {
+                            TextButton(onClick = onReindex) { Text("Re-index") }
+                        }
                         TextButton(onClick = { confirmDelete = true }) { Text("Delete model") }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    if (enabled) {
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                    Text(
-                        text = "When should it run?",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        semanticSchedules.forEach { option ->
-                            FilterChip(
-                                selected = option == schedule,
-                                onClick = { onScheduleChange(option) },
-                                label = { Text(scheduleLabel(option)) }
-                            )
+                        Text(
+                            text = "When should it run?",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            semanticSchedules.forEach { option ->
+                                FilterChip(
+                                    selected = option == schedule,
+                                    onClick = { onScheduleChange(option) },
+                                    label = { Text(scheduleLabel(option)) }
+                                )
+                            }
                         }
                     }
                 }

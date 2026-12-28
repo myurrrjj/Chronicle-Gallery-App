@@ -84,7 +84,7 @@ fun FaceIndexingStartSheet(
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    text = if (progress.canResume) "Resume indexing" else "Find people in your photos",
+                    text = if (progress.canResume) "Resume indexing" else "Find people in your photos and videos",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -103,9 +103,9 @@ fun FaceIndexingStartSheet(
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = if (progress.pending > 0) {
-                            "${progress.pending} of ${progress.total} photos still to scan."
+                            "${progress.pending} of ${progress.total} items still to scan."
                         } else {
-                            "All ${progress.total} photos are already indexed."
+                            "All ${progress.total} items are already indexed."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary

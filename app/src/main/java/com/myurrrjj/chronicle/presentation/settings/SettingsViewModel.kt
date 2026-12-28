@@ -93,6 +93,7 @@ class SettingsViewModel @Inject constructor(
                 if (!event.isEnabled) {
                     viewModelScope.launch {
                         settingsRepository.setSemanticSearchEnabled(false)
+                        workOrchestrator.pauseSemanticIndexing()
                     }
                 } else if (uiState.value.modelDownload.status == ModelDownloadStatus.DOWNLOADED) {
                     viewModelScope.launch {
@@ -150,6 +151,7 @@ class SettingsViewModel @Inject constructor(
             }
 
             SettingsEvent.DeleteSemanticData -> {
+                setState { copy(pendingSemanticStart = false) }
                 viewModelScope.launch {
                     settingsRepository.setSemanticSearchEnabled(false)
                     workOrchestrator.deleteSemanticModelAndIndex()

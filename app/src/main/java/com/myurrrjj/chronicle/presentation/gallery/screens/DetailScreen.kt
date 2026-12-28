@@ -149,6 +149,7 @@ fun Activity.enforceImmersiveMode(enforce: Boolean) {
 @Composable
 fun DetailScreen(
     initialMediaId: Long,
+    initialSeekMs: Long? = null,
     onNavigateBack: () -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -181,6 +182,16 @@ fun DetailScreen(
 
     val initialIndex = remember(initialMediaId, pagerMedia) {
         pagerMedia.indexOfFirst { it.id == initialMediaId }.coerceAtLeast(0)
+    }
+
+    val pendingInitialSeek = remember(initialMediaId, initialSeekMs) {
+        mutableStateOf(
+            if (initialSeekMs != null && initialSeekMs > 0L) {
+                initialMediaId to initialSeekMs
+            } else {
+                null
+            }
+        )
     }
 
     val pagerState = rememberPagerState(
@@ -329,6 +340,13 @@ fun DetailScreen(
                             LaunchedEffect(videoState.value.isFirstFrameRendered) {
                                 isFirstFrameRendered = videoState.value.isFirstFrameRendered
                             }
+                            val pendingSeek = pendingInitialSeek.value
+                            val startPositionMs =
+                                if (pendingSeek != null && pendingSeek.first == media.id) {
+                                    pendingSeek.second
+                                } else {
+                                    null
+                                }
                             DisposableEffect(exoplayer) {
 
                                 fun saveCheckpoint() {
@@ -361,8 +379,11 @@ fun DetailScreen(
                                 exoplayer.addListener(listener)
                                 exoplayer.setMediaItem(
                                     MediaItem.fromUri(media.uriString),
-                                    checkpointStore.restore(media)
+                                    startPositionMs ?: checkpointStore.restore(media)
                                 )
+                                if (startPositionMs != null) {
+                                    pendingInitialSeek.value = null
+                                }
                                 exoplayer.prepare()
                                 exoplayer.playWhenReady = configState.autoPlayVideo
                                 onDispose {

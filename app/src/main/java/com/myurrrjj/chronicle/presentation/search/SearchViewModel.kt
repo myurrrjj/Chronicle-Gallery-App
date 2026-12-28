@@ -332,6 +332,7 @@ class SearchViewModel @Inject constructor(
                     setState {
                         copy(
                             groupedResults = persistentMapOf(),
+                            matchedTimestamps = persistentMapOf(),
                             isSearching = false,
                             searchError = "Couldn't complete the search."
                         )
@@ -391,6 +392,7 @@ class SearchViewModel @Inject constructor(
                     setState {
                         copy(
                             groupedResults = persistentMapOf(),
+                            matchedTimestamps = persistentMapOf(),
                             isSearching = false,
                             searchError = "Couldn't display search results."
                         )

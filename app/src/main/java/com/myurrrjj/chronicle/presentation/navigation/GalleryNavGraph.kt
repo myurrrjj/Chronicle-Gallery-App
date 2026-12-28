@@ -207,6 +207,7 @@ fun GalleryNavGraph() {
                 val args = backStackEntry.toRoute<Detail>()
                 DetailScreen(
                     initialMediaId = args.mediaId,
+                    initialSeekMs = args.initialSeekMs,
                     onNavigateBack = { navController.popBackStack() },
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@composable,
@@ -238,9 +239,9 @@ fun GalleryNavGraph() {
                         sharedViewModel.setEvent(GalleryEvent.ClearSearchMediaList)
                         navController.popBackStack()
                     },
-                    onNavigateToDetail = { mediaId, _ ->
+                    onNavigateToDetail = { mediaId, initialSeekMs ->
                         sharedViewModel.clearDetailScope()
-                        navController.navigate(Detail(mediaId))
+                        navController.navigate(Detail(mediaId, initialSeekMs))
                     },
                     galleryViewModel = sharedViewModel,
                     viewModel = searchViewModel

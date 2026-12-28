@@ -80,7 +80,7 @@ class GalleryWorkOrchestrator @Inject constructor(
         settingsRepository.settings,
         faceRepository.observeProcessedCount(),
         faceRepository.observeFaceCount(),
-        mediaRepository.observeImageCount()
+        mediaRepository.observeMediaCount()
     ) { tracked, settings, processed, faces, total ->
         FaceSnapshot(
             tracked = tracked,
@@ -317,7 +317,7 @@ class GalleryWorkOrchestrator @Inject constructor(
     }
 
     suspend fun resetSemanticIndexing() {
-        workManager.cancelUniqueWork(LANE_HEAVY_ML)
+        workManager.cancelUniqueWork(LANE_HEAVY_ML).result.await()
         settingsRepository.setSemanticIndexingPaused(false)
         semanticDao.clearAllSemanticData()
         registry.resetSemantic()

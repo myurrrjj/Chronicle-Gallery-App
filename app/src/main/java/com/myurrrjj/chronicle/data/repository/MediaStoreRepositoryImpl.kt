@@ -496,13 +496,10 @@ class MediaStoreRepositoryImpl @Inject constructor(
     override suspend fun getMediaDetailsBundle(
         mediaId: Long, uriString: String, isVideo: Boolean
     ): MediaDetailsBundle = withContext(Dispatchers.IO) {
-        val faceRows = if (isVideo) {
-            emptyList()
-        } else {
-            runCatching { faceDao.getFacesForMedia(mediaId) }.getOrDefault(emptyList())
-        }
+        val faceRows = runCatching { faceDao.getFacesForMedia(mediaId) }
+            .getOrDefault(emptyList())
         val facesIndexed =
-            !isVideo && runCatching { faceDao.isMediaProcessed(mediaId) }.getOrDefault(false)
+            runCatching { faceDao.isMediaProcessed(mediaId) }.getOrDefault(false)
 
         MediaDetailsBundle(
             details = getMediaDetails(uriString, isVideo),
@@ -511,6 +508,7 @@ class MediaStoreRepositoryImpl @Inject constructor(
                 MediaFace(
                     embeddingId = row.embeddingId,
                     faceIndex = row.faceIndex,
+                    timestampMs = row.timestampMs,
                     clusterId = row.clusterId,
                     personLabel = row.personLabel,
                     cropFile = faceCropLocator.existingCropFile(

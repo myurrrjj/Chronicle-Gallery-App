@@ -8,6 +8,7 @@ import com.myurrrjj.chronicle.core.ml.FaceClusterer
 import com.myurrrjj.chronicle.core.ml.FaceCropper
 import com.myurrrjj.chronicle.core.ml.FaceEmbedder
 import com.myurrrjj.chronicle.core.ml.MlKitFaceDetector
+import com.myurrrjj.chronicle.core.ml.VideoKeyframeExtractor
 import com.myurrrjj.chronicle.core.util.BitmapLoader
 import com.myurrrjj.chronicle.core.work.BackgroundTaskRegistry
 import com.myurrrjj.chronicle.core.work.MlExecutionGate
@@ -22,11 +23,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.yield
 import java.io.File
 import java.io.FileOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.sqrt
 
 @Singleton
 class FaceIndexingRunner @Inject constructor(
@@ -37,6 +40,7 @@ class FaceIndexingRunner @Inject constructor(
     private val faceDetector: MlKitFaceDetector,
     private val faceEmbedder: FaceEmbedder,
     private val faceClusterer: FaceClusterer,
+    private val videoKeyframeExtractor: VideoKeyframeExtractor,
     private val registry: BackgroundTaskRegistry,
     private val gate: MlExecutionGate,
     private val contentResolver: ContentResolver
@@ -46,7 +50,7 @@ class FaceIndexingRunner @Inject constructor(
         onProgressNotification: suspend (text: String, processed: Int, total: Int) -> Unit
     ): RunnerOutcome {
         try {
-            onProgressNotification("Preparing your photos…", 0, 0)
+            onProgressNotification("Preparing your library…", 0, 0)
 
             if (isPauseRequested()) {
                 registry.confirmFacePaused(0, 0)
@@ -55,11 +59,11 @@ class FaceIndexingRunner @Inject constructor(
 
             faceClusterer.reclusterOrphans()
 
-            val allImages = mediaRepository.getAllMedia().first().filter { !it.isVideo }
+            val allMedia = mediaRepository.getAllMedia().first()
             val alreadyProcessedIds = faceDao.getProcessedMediaIds().toSet()
-            val pendingMedia = allImages.filter { it.id !in alreadyProcessedIds }
+            val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
 
-            val totalLibrary = allImages.size
+            val totalLibrary = allMedia.size
             var processedCount = totalLibrary - pendingMedia.size
             var facesCount = faceDao.getFaceCount()
 
@@ -226,6 +230,8 @@ class FaceIndexingRunner @Inject constructor(
     private suspend fun processSingleMedia(
         media: MediaAsset
     ): List<Pair<FaceEmbeddingEntity, Bitmap>> {
+        if (media.isVideo) return processVideo(media)
+
         val bitmap = BitmapLoader.loadBitmap(
             contentResolver = contentResolver,
             uriString = media.uriString,
@@ -241,35 +247,27 @@ class FaceIndexingRunner @Inject constructor(
                 val croppedFace = FaceCropper.cropFace(bitmap, face, margin = 0.2f) ?: continue
 
                 try {
-                    val preProcessed = FaceCropper.preprocessForEmbedding(croppedFace)
+                    val embeddingArray = embedFace(croppedFace)
 
-                    try {
-                        val embeddingArray = faceEmbedder.generateEmbedding(preProcessed)
-
-                        if (embeddingArray == null) {
-                            croppedFace.recycle()
-                            continue
-                        }
-
-                        val boundingBox = face.boundingBox
-
-                        val entity = FaceEmbeddingEntity(
-                            mediaId = media.id,
-                            faceIndex = index,
-                            embedding = embeddingArray,
-                            boundsLeft = boundingBox.left.toFloat(),
-                            boundsTop = boundingBox.top.toFloat(),
-                            boundsRight = boundingBox.right.toFloat(),
-                            boundsBottom = boundingBox.bottom.toFloat(),
-                            processedAt = System.currentTimeMillis()
-                        )
-
-                        results.add(Pair(entity, croppedFace))
-                    } finally {
-                        if (preProcessed !== croppedFace) {
-                            preProcessed.recycle()
-                        }
+                    if (embeddingArray == null) {
+                        croppedFace.recycle()
+                        continue
                     }
+
+                    val boundingBox = face.boundingBox
+
+                    val entity = FaceEmbeddingEntity(
+                        mediaId = media.id,
+                        faceIndex = index,
+                        embedding = embeddingArray,
+                        boundsLeft = boundingBox.left.toFloat(),
+                        boundsTop = boundingBox.top.toFloat(),
+                        boundsRight = boundingBox.right.toFloat(),
+                        boundsBottom = boundingBox.bottom.toFloat(),
+                        processedAt = System.currentTimeMillis()
+                    )
+
+                    results.add(Pair(entity, croppedFace))
                 } catch (e: Exception) {
                     croppedFace.recycle()
 
@@ -285,10 +283,110 @@ class FaceIndexingRunner @Inject constructor(
         }
     }
 
+    private suspend fun processVideo(
+        media: MediaAsset
+    ): List<Pair<FaceEmbeddingEntity, Bitmap>> {
+        val results = mutableListOf<Pair<FaceEmbeddingEntity, Bitmap>>()
+        val accepted = mutableListOf<FloatArray>()
+        var nextIndex = 0
+
+        try {
+            videoKeyframeExtractor
+                .extractKeyframes(media.uriString, maxEdgePx = VIDEO_FRAME_MAX_EDGE_PX)
+                .takeWhile { results.size < MAX_FACES_PER_VIDEO }
+                .collect { (timestampMs, bitmap) ->
+                    val faces = faceDetector.detectFaces(bitmap)
+
+                    for (face in faces) {
+                        currentCoroutineContext().ensureActive()
+                        if (results.size >= MAX_FACES_PER_VIDEO) break
+
+                        val croppedFace =
+                            FaceCropper.cropFace(bitmap, face, margin = 0.2f) ?: continue
+
+                        try {
+                            val embeddingArray = embedFace(croppedFace)
+
+                            if (embeddingArray == null) {
+                                croppedFace.recycle()
+                                continue
+                            }
+
+                            if (accepted.any { isSameFace(it, embeddingArray) }) {
+                                croppedFace.recycle()
+                                continue
+                            }
+
+                            accepted.add(embeddingArray)
+
+                            val boundingBox = face.boundingBox
+
+                            results.add(
+                                FaceEmbeddingEntity(
+                                    mediaId = media.id,
+                                    faceIndex = nextIndex,
+                                    embedding = embeddingArray,
+                                    boundsLeft = boundingBox.left.toFloat(),
+                                    boundsTop = boundingBox.top.toFloat(),
+                                    boundsRight = boundingBox.right.toFloat(),
+                                    boundsBottom = boundingBox.bottom.toFloat(),
+                                    processedAt = System.currentTimeMillis(),
+                                    timestampMs = timestampMs
+                                ) to croppedFace
+                            )
+                            nextIndex++
+                        } catch (e: Exception) {
+                            croppedFace.recycle()
+
+                            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+
+                            Log.e(TAG, "Error processing face in video ${media.id}", e)
+                        }
+                    }
+                }
+        } catch (e: CancellationException) {
+            results.forEach { it.second.recycle() }
+            throw e
+        }
+
+        return results
+    }
+
+    private fun embedFace(croppedFace: Bitmap): FloatArray? {
+        val preProcessed = FaceCropper.preprocessForEmbedding(croppedFace)
+        return try {
+            faceEmbedder.generateEmbedding(preProcessed)
+        } finally {
+            if (preProcessed !== croppedFace) {
+                preProcessed.recycle()
+            }
+        }
+    }
+
+    private fun isSameFace(a: FloatArray, b: FloatArray): Boolean {
+        if (a.size != b.size) return false
+
+        var dot = 0f
+        var normA = 0f
+        var normB = 0f
+
+        for (i in a.indices) {
+            dot += a[i] * b[i]
+            normA += a[i] * a[i]
+            normB += b[i] * b[i]
+        }
+
+        val denominator = sqrt(normA) * sqrt(normB)
+        return denominator > 0f && dot / denominator >= SAME_FACE_THRESHOLD
+    }
+
     companion object {
         private const val TAG = "FaceIndexingRunner"
         private const val BATCH_SIZE = 20
         private const val MAX_ATTEMPTS = 3
         private const val CROP_DIR = "face_crops"
+        private const val VIDEO_FRAME_MAX_EDGE_PX = 1024
+        private const val MAX_FACES_PER_VIDEO = 30
+        private const val SAME_FACE_THRESHOLD = 0.7f
     }
 }

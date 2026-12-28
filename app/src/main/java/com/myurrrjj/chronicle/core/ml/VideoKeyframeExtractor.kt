@@ -26,7 +26,9 @@ class VideoKeyframeExtractor @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
-    fun extractKeyframes(uriString: String): Flow<Pair<Long, Bitmap>> = flow {
+    fun extractKeyframes(
+        uriString: String, maxEdgePx: Int = MAX_EDGE_PX
+    ): Flow<Pair<Long, Bitmap>> = flow {
         val retriever = MediaMetadataRetriever()
         var current: Bitmap? = null
 
@@ -43,7 +45,7 @@ class VideoKeyframeExtractor @Inject constructor(
 
             for (timestampMs in keyframeTimestamps(durationMs)) {
                 currentCoroutineContext().ensureActive()
-                val frame = loadFrame(retriever, timestampMs, width, height) ?: continue
+                val frame = loadFrame(retriever, timestampMs, width, height, maxEdgePx) ?: continue
                 current = frame
                 emit(timestampMs to frame)
                 current = null
@@ -66,14 +68,18 @@ class VideoKeyframeExtractor @Inject constructor(
     }
 
     private fun loadFrame(
-        retriever: MediaMetadataRetriever, timestampMs: Long, width: Int, height: Int
+        retriever: MediaMetadataRetriever,
+        timestampMs: Long,
+        width: Int,
+        height: Int,
+        maxEdgePx: Int
     ): Bitmap? {
         val timeUs = timestampMs * 1000L
         val longestEdge = max(width, height)
 
         val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && longestEdge > 0) {
             val scale =
-                if (longestEdge > MAX_EDGE_PX) MAX_EDGE_PX.toFloat() / longestEdge.toFloat() else 1f
+                if (longestEdge > maxEdgePx) maxEdgePx.toFloat() / longestEdge.toFloat() else 1f
             val targetWidth = (width * scale).roundToInt().coerceAtLeast(1)
             val targetHeight = (height * scale).roundToInt().coerceAtLeast(1)
             retriever.getScaledFrameAtTime(
@@ -83,9 +89,9 @@ class VideoKeyframeExtractor @Inject constructor(
             retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
         } ?: return null
 
-        if (max(frame.width, frame.height) <= MAX_EDGE_PX) return frame
+        if (max(frame.width, frame.height) <= maxEdgePx) return frame
 
-        val scale = MAX_EDGE_PX.toFloat() / max(frame.width, frame.height).toFloat()
+        val scale = maxEdgePx.toFloat() / max(frame.width, frame.height).toFloat()
         val scaled = frame.scale(
             (frame.width * scale).roundToInt().coerceAtLeast(1),
             (frame.height * scale).roundToInt().coerceAtLeast(1)
