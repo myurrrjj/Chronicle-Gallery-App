@@ -72,7 +72,8 @@ fun UniversalMediaGrid(
     activeSharedMediaId: Long? = null,
     openedAlbumCoverId: Long? = null,
     rangeStartMediaId: Long? = null,
-    onScrollStateChanged: (Boolean) -> Unit = {}
+    onScrollStateChanged: (Boolean) -> Unit = {},
+    matchedTimestamps: ImmutableMap<Long, Long> = emptyMap()
 ) {
     val spacing = 2.dp
     val sidePadding = 2.dp
@@ -266,7 +267,8 @@ fun UniversalMediaGrid(
                         isSharedTarget = isSharedTarget,
                         onMediaClick = openMedia,
                         onToggleSelection = onToggleSelection,
-                        upgradeAllowed = upgradeAllowed
+                        upgradeAllowed = upgradeAllowed,
+                        matchedTimestampMs = matchedTimestamps[mediaItem.id]
                     )
                 }
             }

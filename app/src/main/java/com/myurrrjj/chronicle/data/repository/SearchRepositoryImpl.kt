@@ -1,6 +1,9 @@
 package com.myurrrjj.chronicle.data.repository
 
 import androidx.room.withTransaction
+import com.myurrrjj.chronicle.core.ml.SemanticEmbedder
+import com.myurrrjj.chronicle.core.search.SemanticHit
+import com.myurrrjj.chronicle.core.search.SemanticVectorStore
 import com.myurrrjj.chronicle.data.local.GalleryDatabase
 import com.myurrrjj.chronicle.data.local.dao.FaceDao
 import com.myurrrjj.chronicle.data.local.dao.SearchDao
@@ -10,10 +13,13 @@ import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.repository.PeopleSearchRequest
 import com.myurrrjj.chronicle.domain.repository.SEARCH_INDEX_FORMAT_VERSION
 import com.myurrrjj.chronicle.domain.repository.SearchRepository
+import com.myurrrjj.chronicle.domain.repository.SearchResultItem
+import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -31,7 +37,10 @@ import javax.inject.Inject
 class SearchRepositoryImpl @Inject constructor(
     private val searchDao: SearchDao,
     private val faceDao: FaceDao,
-    private val database: GalleryDatabase
+    private val database: GalleryDatabase,
+    private val semanticEmbedder: SemanticEmbedder,
+    private val semanticVectorStore: SemanticVectorStore,
+    private val settingsRepository: SettingsRepository
 ) : SearchRepository {
 
     private val syncMutex = Mutex()
@@ -141,17 +150,25 @@ class SearchRepositoryImpl @Inject constructor(
         if (matchQuery.isBlank()) emptyList() else searchDao.searchMediaIds(matchQuery)
     }
 
-    override suspend fun searchMediaIds(request: PeopleSearchRequest): List<Long> =
+    override suspend fun searchMedia(request: PeopleSearchRequest): List<SearchResultItem> =
         withContext(Dispatchers.IO) {
-            if (!request.hasPeopleFilter) {
-                val textQuery = request.residualText.ifBlank { request.rawQuery }
-                return@withContext searchMediaIds(textQuery)
-            }
+            val textQuery = request.residualText.ifBlank { request.rawQuery }
+            val semanticActive = textQuery.isNotBlank() && isSemanticReady()
 
             if (request.isSoftCommonWordMatch) {
                 val peopleIds = resolvePeopleMediaIds(request)
-                val ftsIds = searchMediaIds(request.rawQuery)
-                return@withContext (peopleIds + ftsIds).distinct()
+                val lexicalIds = searchMediaIds(request.rawQuery)
+                val semantic = semanticHits(request.rawQuery, semanticActive)
+                val fused = fuse(lexicalIds, semantic)
+                val peopleItems = peopleIds.map { SearchResultItem(it) }
+                return@withContext (fused + peopleItems).distinctBy { it.mediaId }
+            }
+
+            if (!request.hasPeopleFilter) {
+                if (textQuery.isBlank()) return@withContext emptyList()
+                val lexicalIds = searchMediaIds(textQuery)
+                val semantic = semanticHits(textQuery, semanticActive)
+                return@withContext fuse(lexicalIds, semantic)
             }
 
             val peopleIds = resolvePeopleMediaIds(request)
@@ -161,27 +178,61 @@ class SearchRepositoryImpl @Inject constructor(
             }
 
             if (request.residualText.isBlank()) {
-                return@withContext peopleIds.toList()
+                return@withContext peopleIds.map { SearchResultItem(it) }
             }
 
-            val ftsIds = searchMediaIds(request.residualText)
-            if (request.requiredGroups.isEmpty()) {
-                val excludedMedia = if (request.excludedClusterIds.isNotEmpty()) {
-                    faceDao.getMediaIdsForAnyCluster(request.excludedClusterIds.toList()).toSet()
-                } else {
-                    emptySet()
-                }
-                return@withContext ftsIds.filterNot { it in excludedMedia }
-            }
-
-            ftsIds.filter { it in peopleIds }
+            val lexicalIds = searchMediaIds(request.residualText).filter { it in peopleIds }
+            val semantic = semanticHits(request.residualText, semanticActive)
+                .filter { it.mediaId in peopleIds }
+            fuse(lexicalIds, semantic)
         }
+
+    override suspend fun searchMediaIds(request: PeopleSearchRequest): List<Long> =
+        searchMedia(request).map { it.mediaId }
+
+    private suspend fun isSemanticReady(): Boolean =
+        semanticEmbedder.isModelReady() &&
+                settingsRepository.settings.first().semanticSearchEnabled
+
+    private suspend fun semanticHits(query: String, active: Boolean): List<SemanticHit> {
+        if (!active) return emptyList()
+        val vector = semanticEmbedder.embedText(query) ?: return emptyList()
+        return semanticVectorStore.search(vector)
+    }
+
+    private fun fuse(
+        lexicalIds: List<Long>,
+        semantic: List<SemanticHit>
+    ): List<SearchResultItem> {
+        val scores = HashMap<Long, Double>()
+        val timestamps = HashMap<Long, Long>()
+
+        lexicalIds.forEachIndexed { index, mediaId ->
+            scores[mediaId] = (scores[mediaId] ?: 0.0) + 1.0 / (RRF_K + index + 1)
+        }
+
+        semantic.forEachIndexed { index, hit ->
+            scores[hit.mediaId] = (scores[hit.mediaId] ?: 0.0) + 1.0 / (RRF_K + index + 1)
+            if (hit.bestTimestampMs > 0L) timestamps[hit.mediaId] = hit.bestTimestampMs
+        }
+
+        return scores.entries
+            .sortedByDescending { it.value }
+            .map { entry ->
+                SearchResultItem(
+                    mediaId = entry.key,
+                    matchedTimestampMs = timestamps[entry.key]?.takeIf { it > 0L }
+                )
+            }
+    }
 
     override fun observeIndexChanges(): Flow<Unit> {
         return database.invalidationTracker.createFlow(
             "search_index_fingerprints",
             "face_clusters",
-            "media_person"
+            "media_person",
+            "semantic_embeddings",
+            "semantic_processing_status"
         ).map { }
     }
 
@@ -360,6 +411,7 @@ class SearchRepositoryImpl @Inject constructor(
         const val DATE_PATTERN = "MMMM yyyy d"
         const val CHUNK_SIZE = 500
         const val SQLITE_BIND_CHUNK = 400
+        const val RRF_K = 60.0
         const val UNKNOWN_FOLDER = "Unknown"
 
         const val FNV_OFFSET_BASIS = -3750763034362895579L

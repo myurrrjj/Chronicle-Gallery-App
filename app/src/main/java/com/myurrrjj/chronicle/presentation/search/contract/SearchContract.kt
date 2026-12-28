@@ -7,6 +7,7 @@ import com.myurrrjj.chronicle.core.search.AmbiguousPersonMatch
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.PersonCluster
+import com.myurrrjj.chronicle.domain.model.SemanticIndexingProgress
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
@@ -30,7 +31,10 @@ data class SearchState(
     val hasActivePeopleFilter: Boolean = false,
     val ambiguousMatches: ImmutableList<AmbiguousPersonMatch> = persistentListOf(),
     val disambiguations: ImmutableMap<String, Long> = persistentMapOf(),
-    val unindexedPhotoCount: Int = 0
+    val unindexedPhotoCount: Int = 0,
+    val matchedTimestamps: ImmutableMap<Long, Long> = persistentMapOf(),
+    val isSemanticActive: Boolean = false,
+    val semanticIndexing: SemanticIndexingProgress = SemanticIndexingProgress()
 ) : ViewState
 
 sealed class SearchEvent : ViewEvent {
@@ -47,6 +51,9 @@ sealed class SearchEvent : ViewEvent {
 }
 
 sealed class SearchEffect : ViewSideEffect {
-    data class NavigateToDetail(val mediaId: Long) : SearchEffect()
+    data class NavigateToDetail(
+        val mediaId: Long, val initialSeekMs: Long? = null
+    ) : SearchEffect()
+
     object NavigateBack : SearchEffect()
 }

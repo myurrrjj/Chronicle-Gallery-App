@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import com.myurrrjj.chronicle.data.local.entity.SemanticEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
+import com.myurrrjj.chronicle.data.local.projection.SemanticStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -49,6 +50,15 @@ interface SemanticDao {
 
     @Query("SELECT * FROM semantic_embeddings WHERE modelVersion = :modelVersion")
     suspend fun getAllEmbeddings(modelVersion: Int): List<SemanticEmbeddingEntity>
+
+    @Query(
+        """
+        SELECT COUNT(*) AS count, COALESCE(MAX(processedAt), 0) AS lastProcessedAt
+        FROM semantic_embeddings
+        WHERE modelVersion = :modelVersion
+        """
+    )
+    suspend fun getEmbeddingStamp(modelVersion: Int): SemanticStamp
 
     @Query("SELECT * FROM semantic_embeddings WHERE modelVersion = :modelVersion AND mediaId IN (:mediaIds)")
     suspend fun getEmbeddingsForMediaIds(

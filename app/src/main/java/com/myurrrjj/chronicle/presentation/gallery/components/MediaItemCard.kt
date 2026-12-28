@@ -73,7 +73,8 @@ fun MediaItemCard(
     selectionNumber: Int? = null,
     isRangeStart: Boolean = false,
     isGridScrolling: (() -> Boolean)? = null,
-    upgradeAllowed: Boolean = false
+    upgradeAllowed: Boolean = false,
+    matchedTimestampMs: Long? = null
 ) {
     val context = LocalContext.current
     val mediaId = media.id
@@ -239,6 +240,10 @@ fun MediaItemCard(
                 MediaVideoOverlay(
                     duration = media.duration, isMicroCell = isMicroCell
                 )
+            }
+
+            if (media.isVideo && matchedTimestampMs != null && matchedTimestampMs > 0L && !isMicroCell) {
+                MediaTimestampBadge(timestampMs = matchedTimestampMs)
             }
 
             if (selectionMode) {

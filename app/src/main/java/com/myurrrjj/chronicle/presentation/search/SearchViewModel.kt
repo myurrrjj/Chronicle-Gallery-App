@@ -6,10 +6,12 @@ import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
 import com.myurrrjj.chronicle.core.search.PeopleQueryParser
 import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.domain.model.MediaAsset
+import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
 import com.myurrrjj.chronicle.domain.model.PersonCluster
 import com.myurrrjj.chronicle.domain.repository.FaceRepository
 import com.myurrrjj.chronicle.domain.repository.PeopleSearchRequest
 import com.myurrrjj.chronicle.domain.repository.SearchRepository
+import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import com.myurrrjj.chronicle.domain.usecase.GroupMediaUseCase
 import com.myurrrjj.chronicle.presentation.search.contract.SearchEffect
 import com.myurrrjj.chronicle.presentation.search.contract.SearchEvent
@@ -41,6 +43,7 @@ import javax.inject.Inject
 class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
     private val faceRepository: FaceRepository,
+    private val settingsRepository: SettingsRepository,
     private val groupMediaUseCase: GroupMediaUseCase,
     private val workOrchestrator: GalleryWorkOrchestrator
 ) : BaseViewModel<SearchEvent, SearchState, SearchEffect>() {
@@ -61,11 +64,14 @@ class SearchViewModel @Inject constructor(
     )
 
     private data class SearchMatch(
-        val input: SearchInput, val ids: Set<Long>
+        val input: SearchInput, val ids: Set<Long>, val timestamps: Map<Long, Long>
     )
 
     private data class ResolvedSearch(
-        val input: SearchInput, val sourceMedia: List<MediaAsset>, val media: List<MediaAsset>
+        val input: SearchInput,
+        val sourceMedia: List<MediaAsset>,
+        val media: List<MediaAsset>,
+        val timestamps: Map<Long, Long>
     )
 
     init {
@@ -73,6 +79,7 @@ class SearchViewModel @Inject constructor(
         observeFaceIndexingPending()
         observeSearchExecution()
         observeIndexingStatus()
+        observeSemanticReadiness()
     }
 
     override fun createInitialState(): SearchState = SearchState()
@@ -107,6 +114,7 @@ class SearchViewModel @Inject constructor(
                         ambiguousMatches = persistentListOf(),
                         disambiguations = persistentMapOf(),
                         groupedResults = persistentMapOf(),
+                        matchedTimestamps = persistentMapOf(),
                         isSearching = false,
                         searchError = null
                     )
@@ -158,7 +166,9 @@ class SearchViewModel @Inject constructor(
 
             is SearchEvent.OnMediaClicked -> {
                 setEffect {
-                    SearchEffect.NavigateToDetail(event.mediaId)
+                    SearchEffect.NavigateToDetail(
+                        event.mediaId, uiState.value.matchedTimestamps[event.mediaId]
+                    )
                 }
             }
 
@@ -246,6 +256,7 @@ class SearchViewModel @Inject constructor(
                     setState {
                         copy(
                             groupedResults = persistentMapOf(),
+                            matchedTimestamps = persistentMapOf(),
                             ambiguousMatches = persistentListOf(),
                             hasActivePeopleFilter = false,
                             isExclusiveActive = false,
@@ -305,9 +316,13 @@ class SearchViewModel @Inject constructor(
                 }
 
                 try {
-                    val ids = searchRepository.searchMediaIds(request).toSet()
+                    val items = searchRepository.searchMedia(request)
+                    val ids = items.map { it.mediaId }.toSet()
+                    val timestamps = items.mapNotNull { item ->
+                        item.matchedTimestampMs?.let { item.mediaId to it }
+                    }.toMap()
 
-                    emit(SearchMatch(input, ids))
+                    emit(SearchMatch(input, ids, timestamps))
 
                 } catch (e: CancellationException) {
                     throw e
@@ -337,7 +352,9 @@ class SearchViewModel @Inject constructor(
                         ResolvedSearch(
                             input = match.input,
                             sourceMedia = media,
-                            media = media.filter { it.id in match.ids })
+                            media = media.filter { it.id in match.ids },
+                            timestamps = match.timestamps
+                        )
                     }
                 }
             }
@@ -360,7 +377,9 @@ class SearchViewModel @Inject constructor(
 
                     setState {
                         copy(
-                            groupedResults = grouped, isSearching = false
+                            groupedResults = grouped,
+                            isSearching = false,
+                            matchedTimestamps = result.timestamps.toImmutableMap()
                         )
                     }
 
@@ -376,6 +395,28 @@ class SearchViewModel @Inject constructor(
                             searchError = "Couldn't display search results."
                         )
                     }
+                }
+            }
+        }
+    }
+
+    private fun observeSemanticReadiness() {
+        viewModelScope.launch {
+            combine(
+                settingsRepository.settings.map { it.semanticSearchEnabled }
+                    .distinctUntilChanged(),
+                workOrchestrator.modelDownloadProgress.map {
+                    it.status == ModelDownloadStatus.DOWNLOADED
+                }.distinctUntilChanged(),
+                workOrchestrator.semanticProgress
+            ) { enabled, downloaded, progress ->
+                (enabled && downloaded) to progress
+            }.collect { (active, progress) ->
+                setState {
+                    copy(
+                        isSemanticActive = active,
+                        semanticIndexing = progress
+                    )
                 }
             }
         }

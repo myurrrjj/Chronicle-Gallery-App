@@ -81,7 +81,7 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun SearchScreen(
     animatedVisibilityScope: AnimatedVisibilityScope,
-    onNavigateToDetail: (Long) -> Unit,
+    onNavigateToDetail: (Long, Long?) -> Unit,
     onNavigateBack: () -> Unit,
     viewModel: SearchViewModel,
     galleryViewModel: GalleryViewModel,
@@ -107,7 +107,7 @@ fun SearchScreen(
                 is SearchEffect.NavigateToDetail -> {
                     val flatResults = viewModel.uiState.value.groupedResults.values.flatten()
                     galleryViewModel.setEvent(GalleryEvent.SetSearchMediaList(flatResults))
-                    onNavigateToDetail(effect.mediaId)
+                    onNavigateToDetail(effect.mediaId, effect.initialSeekMs)
                 }
 
                 SearchEffect.NavigateBack -> onNavigateBack()
@@ -314,6 +314,31 @@ private fun ActiveSearchContent(
                     )
                 }
 
+                if (state.isSemanticActive &&
+                    state.semanticIndexing.total > 0 &&
+                    state.semanticIndexing.pending > 0
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Smart Search has read ${state.semanticIndexing.processed} of ${state.semanticIndexing.total} items.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { state.semanticIndexing.progressFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(100))
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -345,7 +370,8 @@ private fun ActiveSearchContent(
                             },
                             sharedTransitionScope = sharedTransitionScope,
                             tabAnimatedVisibilityScope = animatedVisibilityScope,
-                            albumAnimatedVisibilityScope = animatedVisibilityScope
+                            albumAnimatedVisibilityScope = animatedVisibilityScope,
+                            matchedTimestamps = state.matchedTimestamps
                         )
                     }
 

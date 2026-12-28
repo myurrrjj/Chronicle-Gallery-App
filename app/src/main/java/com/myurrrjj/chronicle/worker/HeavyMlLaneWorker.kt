@@ -14,6 +14,7 @@ import com.myurrrjj.chronicle.R
 import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.core.work.runner.FaceIndexingRunner
 import com.myurrrjj.chronicle.core.work.runner.RunnerOutcome
+import com.myurrrjj.chronicle.core.work.runner.SemanticIndexingRunner
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
@@ -24,28 +25,50 @@ class HeavyMlLaneWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted params: WorkerParameters,
     private val gate: MlExecutionGate,
-    private val faceIndexingRunner: FaceIndexingRunner
+    private val faceIndexingRunner: FaceIndexingRunner,
+    private val semanticIndexingRunner: SemanticIndexingRunner
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
         createForegroundInfo("Starting on-device indexing…", 0, 0)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val runFaces = inputData.getBoolean(KEY_RUN_FACES, true)
+        val runFaces = inputData.getBoolean(KEY_RUN_FACES, false)
+        val runSemantic = inputData.getBoolean(KEY_RUN_SEMANTIC, false)
+
+        if (!runFaces && !runSemantic) {
+            return@withContext Result.success()
+        }
 
         gate.withHeavyMlLock {
+            val outcomes = mutableListOf<RunnerOutcome>()
+
             if (runFaces) {
-                when (faceIndexingRunner.run(
-                    runAttemptCount = runAttemptCount,
-                    onProgressNotification = { text, processed, total ->
-                        setForeground(createForegroundInfo(text, processed, total))
-                    })) {
-                    RunnerOutcome.SUCCESS -> Result.success()
-                    RunnerOutcome.RETRY -> Result.retry()
-                    RunnerOutcome.FAILURE -> Result.failure()
-                }
-            } else {
-                Result.success()
+                outcomes.add(
+                    faceIndexingRunner.run(
+                        runAttemptCount = runAttemptCount,
+                        onProgressNotification = { text, processed, total ->
+                            setForeground(createForegroundInfo(text, processed, total))
+                        }
+                    )
+                )
+            }
+
+            if (runSemantic) {
+                outcomes.add(
+                    semanticIndexingRunner.run(
+                        runAttemptCount = runAttemptCount,
+                        onProgressNotification = { text, processed, total ->
+                            setForeground(createForegroundInfo(text, processed, total))
+                        }
+                    )
+                )
+            }
+
+            when {
+                outcomes.any { it == RunnerOutcome.FAILURE } -> Result.failure()
+                outcomes.any { it == RunnerOutcome.RETRY } -> Result.retry()
+                else -> Result.success()
             }
         }
     }
@@ -62,7 +85,7 @@ class HeavyMlLaneWorker @AssistedInject constructor(
         )
 
         val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setContentTitle("Chronicle: Finding People").setContentText(text)
+            .setContentTitle("Chronicle: On-Device AI").setContentText(text)
             .setSmallIcon(R.drawable.ic_launcher_monochrome).setOngoing(true).setOnlyAlertOnce(true)
 
         if (total > 0) builder.setProgress(total, processed, false)
@@ -82,6 +105,7 @@ class HeavyMlLaneWorker @AssistedInject constructor(
 
     companion object {
         const val KEY_RUN_FACES = "run_faces"
+        const val KEY_RUN_SEMANTIC = "run_semantic"
         private const val CHANNEL_ID = "heavy_ml_channel"
         private const val NOTIFICATION_ID = 1001
     }

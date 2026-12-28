@@ -3,9 +3,11 @@ package com.myurrrjj.chronicle.presentation.settings
 import androidx.lifecycle.viewModelScope
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
 import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
+import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
 import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -19,6 +21,8 @@ class SettingsViewModel @Inject constructor(
     init {
         observeSettings()
         observeFaceIndexing()
+        observeModelDownload()
+        observeSemanticIndexing()
     }
 
     override fun createInitialState(): SettingsState = SettingsState()
@@ -84,6 +88,73 @@ class SettingsViewModel @Inject constructor(
             SettingsEvent.ResetFaceIndexing -> {
                 viewModelScope.launch { workOrchestrator.resetFaceIndexing() }
             }
+
+            is SettingsEvent.ToggleSemanticSearch -> {
+                if (!event.isEnabled) {
+                    viewModelScope.launch {
+                        settingsRepository.setSemanticSearchEnabled(false)
+                    }
+                } else if (uiState.value.modelDownload.status == ModelDownloadStatus.DOWNLOADED) {
+                    viewModelScope.launch {
+                        settingsRepository.setSemanticSearchEnabled(true)
+                        workOrchestrator.startSemanticIndexing()
+                    }
+                } else {
+                    setState { copy(showSemanticSheet = true) }
+                }
+            }
+
+            SettingsEvent.DismissSemanticSheet -> {
+                setState { copy(showSemanticSheet = false) }
+            }
+
+            SettingsEvent.DownloadSemanticModel -> {
+                setState { copy(showSemanticSheet = false, pendingSemanticStart = true) }
+                viewModelScope.launch {
+                    settingsRepository.setSemanticSearchEnabled(true)
+                    workOrchestrator.startModelDownload(
+                        settingsRepository.settings.first().semanticDownloadWifiOnly
+                    )
+                }
+            }
+
+            is SettingsEvent.ChangeSemanticWifiOnly -> {
+                viewModelScope.launch {
+                    settingsRepository.setSemanticDownloadWifiOnly(event.wifiOnly)
+                }
+            }
+
+            is SettingsEvent.ChangeSemanticSchedule -> {
+                viewModelScope.launch {
+                    settingsRepository.setSemanticIndexingSchedule(event.schedule)
+                }
+            }
+
+            SettingsEvent.CancelModelDownload -> {
+                workOrchestrator.cancelModelDownload()
+            }
+
+            SettingsEvent.PauseSemanticIndexing -> {
+                viewModelScope.launch { workOrchestrator.pauseSemanticIndexing() }
+            }
+
+            SettingsEvent.ResumeSemanticIndexing -> {
+                viewModelScope.launch { workOrchestrator.resumeSemanticIndexing() }
+            }
+
+            SettingsEvent.ReindexSemantic -> {
+                viewModelScope.launch {
+                    workOrchestrator.resetSemanticIndexing()
+                    workOrchestrator.startSemanticIndexing()
+                }
+            }
+
+            SettingsEvent.DeleteSemanticData -> {
+                viewModelScope.launch {
+                    settingsRepository.setSemanticSearchEnabled(false)
+                    workOrchestrator.deleteSemanticModelAndIndex()
+                }
+            }
         }
     }
 
@@ -111,6 +182,34 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             workOrchestrator.faceProgress.collect { progress ->
                 setState { copy(faceIndexing = progress) }
+            }
+        }
+    }
+
+    private fun observeModelDownload() {
+        viewModelScope.launch {
+            workOrchestrator.modelDownloadProgress.collect { progress ->
+                val startIndexing = progress.status == ModelDownloadStatus.DOWNLOADED &&
+                        uiState.value.pendingSemanticStart
+
+                setState {
+                    copy(
+                        modelDownload = progress,
+                        pendingSemanticStart = if (startIndexing) false else pendingSemanticStart
+                    )
+                }
+
+                if (startIndexing) {
+                    workOrchestrator.startSemanticIndexing()
+                }
+            }
+        }
+    }
+
+    private fun observeSemanticIndexing() {
+        viewModelScope.launch {
+            workOrchestrator.semanticProgress.collect { progress ->
+                setState { copy(semanticIndexing = progress) }
             }
         }
     }

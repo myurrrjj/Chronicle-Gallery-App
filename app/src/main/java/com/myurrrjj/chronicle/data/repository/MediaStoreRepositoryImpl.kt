@@ -421,6 +421,22 @@ class MediaStoreRepositoryImpl @Inject constructor(
         emit(count)
     }.flowOn(Dispatchers.IO)
 
+    override fun observeMediaCount(): Flow<Int> = flow {
+        val collection = MediaStore.Files.getContentUri("external")
+        val projection = arrayOf(MediaStore.Files.FileColumns._ID)
+        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?)"
+        val selectionArgs = arrayOf(
+            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+        )
+        val count = contentResolver.query(
+            collection, projection, selection, selectionArgs, null
+        )?.use { cursor ->
+            cursor.count
+        } ?: 0
+        emit(count)
+    }.flowOn(Dispatchers.IO)
+
 
     override suspend fun getMediaRefs(): List<MediaRef> = withContext(Dispatchers.IO) {
         val collection = MediaStore.Files.getContentUri("external")

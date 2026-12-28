@@ -18,6 +18,7 @@ interface MediaRepository {
 
     suspend fun getMediaDetails(uriString: String, isVideo: Boolean): DetailedMediaInfo
     fun observeImageCount(): Flow<Int>
+    fun observeMediaCount(): Flow<Int>
 
     suspend fun getMediaRefs(): List<MediaRef>
     suspend fun getMediaDetailsBundle(

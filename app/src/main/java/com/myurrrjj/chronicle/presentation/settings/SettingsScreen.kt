@@ -222,6 +222,29 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
 
+                    item(key = "semantic_search") {
+                        SemanticSearchCard(
+                            enabled = state.appSettings.semanticSearchEnabled,
+                            download = state.modelDownload,
+                            indexing = state.semanticIndexing,
+                            wifiOnly = state.appSettings.semanticDownloadWifiOnly,
+                            schedule = state.appSettings.semanticIndexingSchedule,
+                            onToggle = { viewModel.setEvent(SettingsEvent.ToggleSemanticSearch(it)) },
+                            onDownload = { viewModel.setEvent(SettingsEvent.DownloadSemanticModel) },
+                            onCancelDownload = { viewModel.setEvent(SettingsEvent.CancelModelDownload) },
+                            onWifiOnlyChange = {
+                                viewModel.setEvent(SettingsEvent.ChangeSemanticWifiOnly(it))
+                            },
+                            onScheduleChange = {
+                                viewModel.setEvent(SettingsEvent.ChangeSemanticSchedule(it))
+                            },
+                            onPause = { viewModel.setEvent(SettingsEvent.PauseSemanticIndexing) },
+                            onResume = { viewModel.setEvent(SettingsEvent.ResumeSemanticIndexing) },
+                            onReindex = { viewModel.setEvent(SettingsEvent.ReindexSemantic) },
+                            onDelete = { viewModel.setEvent(SettingsEvent.DeleteSemanticData) }
+                        )
+                    }
+
                     if (state.faceIndexing.isVisible) {
                         item(key = "face_indexing_progress") {
                             FaceIndexingProgressCard(
@@ -286,6 +309,15 @@ fun SettingsScreen(
             }
         }
     }
+    if (state.showSemanticSheet) {
+        SemanticPrivacySheet(
+            wifiOnly = state.appSettings.semanticDownloadWifiOnly,
+            onWifiOnlyChange = { viewModel.setEvent(SettingsEvent.ChangeSemanticWifiOnly(it)) },
+            onConfirm = { viewModel.setEvent(SettingsEvent.DownloadSemanticModel) },
+            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSemanticSheet) }
+        )
+    }
+
     if (state.showFaceIndexingSheet) {
         FaceIndexingStartSheet(
             initialOptions = state.appSettings.faceIndexingOptions,

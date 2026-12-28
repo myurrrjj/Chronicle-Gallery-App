@@ -238,7 +238,7 @@ fun GalleryNavGraph() {
                         sharedViewModel.setEvent(GalleryEvent.ClearSearchMediaList)
                         navController.popBackStack()
                     },
-                    onNavigateToDetail = { mediaId ->
+                    onNavigateToDetail = { mediaId, _ ->
                         sharedViewModel.clearDetailScope()
                         navController.navigate(Detail(mediaId))
                     },

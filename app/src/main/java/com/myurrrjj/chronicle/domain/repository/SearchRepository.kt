@@ -25,5 +25,11 @@ interface SearchRepository {
 
     suspend fun searchMediaIds(query: String): List<Long>
     suspend fun searchMediaIds(request: PeopleSearchRequest): List<Long>
+    suspend fun searchMedia(request: PeopleSearchRequest): List<SearchResultItem>
     fun observeIndexChanges(): Flow<Unit>
 }
+
+data class SearchResultItem(
+    val mediaId: Long,
+    val matchedTimestampMs: Long? = null
+)
