@@ -164,7 +164,7 @@ class FaceIndexingRunner @Inject constructor(
                 registry.confirmFacePaused(
                     processed = processedCount,
                     total = totalLibrary,
-                    message = "Paused while device cools down"
+                    message = "Paused while device is busy"
                 )
                 return RunnerOutcome.RETRY
             }
@@ -351,7 +351,7 @@ class FaceIndexingRunner @Inject constructor(
         return results
     }
 
-    private fun embedFace(croppedFace: Bitmap): FloatArray? {
+    private suspend fun embedFace(croppedFace: Bitmap): FloatArray? {
         val preProcessed = FaceCropper.preprocessForEmbedding(croppedFace)
         return try {
             faceEmbedder.generateEmbedding(preProcessed)

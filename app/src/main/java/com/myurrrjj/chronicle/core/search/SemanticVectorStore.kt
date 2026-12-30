@@ -62,10 +62,11 @@ class SemanticVectorStore @Inject constructor(
 
         entries =
             semanticDao.getAllEmbeddings(SemanticModelConfig.MODEL_VERSION).mapNotNull { row ->
-                val vector = SemanticVectorCodec.fromByteArray(row.embeddingFp16)
-                if (vector.size != SemanticModelConfig.EMBEDDING_DIM) return@mapNotNull null
+                val vector = SemanticVectorCodec.decodeChecked(row.embeddingFp16)
+                    ?: return@mapNotNull null
                 VectorEntry(row.mediaId, row.timestampMs, vector)
             }
+
         loadedCount = stamp.count
         loadedStamp = stamp.lastProcessedAt
         entries

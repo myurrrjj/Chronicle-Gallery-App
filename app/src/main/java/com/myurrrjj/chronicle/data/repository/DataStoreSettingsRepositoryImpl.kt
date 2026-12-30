@@ -36,6 +36,7 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
         val SEMANTIC_INDEXING_PAUSED = booleanPreferencesKey("semantic_indexing_paused")
         val SEMANTIC_DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("semantic_download_wifi_only")
         val SEMANTIC_INDEXING_SCHEDULE = stringPreferencesKey("semantic_indexing_schedule")
+        val BOOST_CPU_WHILE_CHARGING = booleanPreferencesKey("boost_cpu_while_charging")
 
     }
 
@@ -89,7 +90,8 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             semanticIndexingPaused = preferences[PreferencesKey.SEMANTIC_INDEXING_PAUSED] ?: false,
             semanticDownloadWifiOnly = preferences[PreferencesKey.SEMANTIC_DOWNLOAD_WIFI_ONLY]
                 ?: true,
-            semanticIndexingSchedule = semanticSchedule
+            semanticIndexingSchedule = semanticSchedule,
+            boostCpuWhileCharging = preferences[PreferencesKey.BOOST_CPU_WHILE_CHARGING] ?: false
 
         )
     }

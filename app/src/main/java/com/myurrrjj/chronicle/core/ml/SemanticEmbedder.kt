@@ -9,6 +9,7 @@ import com.google.ai.edge.litertlm.EmbeddingEngineConfig
 import com.google.ai.edge.litertlm.EmbeddingOptions
 import com.google.ai.edge.litertlm.InputData
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,11 +21,12 @@ import javax.inject.Singleton
 
 @Singleton
 class SemanticEmbedder @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context, private val mlCpuController: MlCpuController
 ) {
 
     private val engineMutex = Mutex()
     private var engine: EmbeddingEngine? = null
+    private var engineThreads: Int? = null
     private val normalizedOptions = EmbeddingOptions(normalize = true)
 
     fun isModelReady(): Boolean = SemanticModelConfig.isModelDownloaded(context)
@@ -33,17 +35,25 @@ class SemanticEmbedder @Inject constructor(
         val cleaned = query.trim()
         if (cleaned.isEmpty()) return@withContext null
 
+        val threads = mlCpuController.currentProfile().maxThreads
+
         engineMutex.withLock {
-            val activeEngine = ensureInitializedLocked() ?: return@withLock null
+            val activeEngine = ensureInitializedLocked(threads) ?: return@withLock null
             val prompt = SemanticModelConfig.QUERY_TASK_PREFIX + cleaned
-            runCatching {
+            try {
                 val raw = activeEngine.computeEmbedding(
                     listOf(InputData.Text(prompt)), normalizedOptions
                 ).embedding
-                SemanticVectorCodec.normalize(raw)
-            }.onFailure { error ->
-                Log.e(TAG, "Text embedding failed", error)
-            }.getOrNull()
+                raw.takeIf { SemanticVectorCodec.isValid(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Text embedding failed", e)
+                null
+            } catch (e: LinkageError) {
+                Log.e(TAG, "Text embedding native library unavailable", e)
+                null
+            }
         }
     }
 
@@ -55,16 +65,24 @@ class SemanticEmbedder @Inject constructor(
     suspend fun embedImageBytes(imageBytes: ByteArray): FloatArray? = withContext(Dispatchers.IO) {
         if (imageBytes.isEmpty()) return@withContext null
 
+        val threads = mlCpuController.currentProfile().maxThreads
+
         engineMutex.withLock {
-            val activeEngine = ensureInitializedLocked() ?: return@withLock null
-            runCatching {
+            val activeEngine = ensureInitializedLocked(threads) ?: return@withLock null
+            try {
                 val raw = activeEngine.computeEmbedding(
                     listOf(InputData.Image(imageBytes)), normalizedOptions
                 ).embedding
-                SemanticVectorCodec.normalize(raw)
-            }.onFailure { error ->
-                Log.e(TAG, "Image embedding failed", error)
-            }.getOrNull()
+                raw.takeIf { SemanticVectorCodec.isValid(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Image embedding failed", e)
+                null
+            } catch (e: LinkageError) {
+                Log.e(TAG, "Image embedding native library unavailable", e)
+                null
+            }
         }
     }
 
@@ -72,55 +90,48 @@ class SemanticEmbedder @Inject constructor(
         engineMutex.withLock {
             val current = engine
             engine = null
+            engineThreads = null
             if (current != null) {
                 runCatching { current.close() }
             }
         }
     }
 
-    private fun ensureInitializedLocked(): EmbeddingEngine? {
-        engine?.let { return it }
+    private fun ensureInitializedLocked(threads: Int): EmbeddingEngine? {
+        val current = engine
+        if (current != null && engineThreads == threads) return current
 
         if (!SemanticModelConfig.isModelDownloaded(context)) {
             return null
         }
 
+        if (current != null) {
+            engine = null
+            engineThreads = null
+            runCatching { current.close() }
+        }
+
         val modelPath = SemanticModelConfig.modelFile(context).absolutePath
         val cacheDir = File(context.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }.absolutePath
 
-        val gpuEngine = tryCreateEngine(
-            modelPath = modelPath,
-            cacheDir = cacheDir,
-            backend = Backend.GPU(),
-            visionBackend = Backend.GPU()
-        )
-        if (gpuEngine != null) {
-            engine = gpuEngine
-            return gpuEngine
-        }
+        val created = tryCreateEngine(
+            modelPath = modelPath, cacheDir = cacheDir, threads = threads
+        ) ?: return null
 
-        Log.w(TAG, "GPU backend unavailable, falling back to CPU")
-        val cpuEngine = tryCreateEngine(
-            modelPath = modelPath,
-            cacheDir = cacheDir,
-            backend = Backend.CPU(),
-            visionBackend = Backend.CPU()
-        )
-        if (cpuEngine != null) {
-            engine = cpuEngine
-        }
-        return cpuEngine
+        engine = created
+        engineThreads = threads
+        return created
     }
 
     private fun tryCreateEngine(
-        modelPath: String, cacheDir: String, backend: Backend, visionBackend: Backend
+        modelPath: String, cacheDir: String, threads: Int
     ): EmbeddingEngine? {
         var candidate: EmbeddingEngine? = null
         return try {
             val config = EmbeddingEngineConfig(
                 modelPath = modelPath,
-                backend = backend,
-                visionBackend = visionBackend,
+                backend = Backend.CPU(threadCount = threads),
+                visionBackend = Backend.CPU(),
                 cacheDir = cacheDir
             )
             val created = EmbeddingEngine(config)
@@ -128,11 +139,11 @@ class SemanticEmbedder @Inject constructor(
             created.initialize()
             created
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to initialize EmbeddingEngine with $backend", e)
+            Log.w(TAG, "Failed to initialize EmbeddingEngine", e)
             runCatching { candidate?.close() }
             null
         } catch (e: LinkageError) {
-            Log.w(TAG, "EmbeddingEngine native library unavailable for $backend", e)
+            Log.w(TAG, "EmbeddingEngine native library unavailable", e)
             runCatching { candidate?.close() }
             null
         }

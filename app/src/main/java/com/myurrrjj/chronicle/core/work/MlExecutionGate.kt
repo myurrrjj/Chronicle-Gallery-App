@@ -35,7 +35,7 @@ class MlExecutionGate @Inject constructor(
     private val activeSearchCount = AtomicInteger(0)
 
     private val _isSearchActive = MutableStateFlow(false)
-    val isSearchActive: StateFlow<Boolean> = _isThermallyThrottled.asStateFlow()
+    val isSearchActive: StateFlow<Boolean> = _isSearchActive.asStateFlow()
 
 
     init {

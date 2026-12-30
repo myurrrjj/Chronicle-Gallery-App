@@ -3,6 +3,7 @@ package com.myurrrjj.chronicle.core.work.runner
 import android.content.ContentResolver
 import android.content.Context
 import android.util.Log
+import com.myurrrjj.chronicle.core.ml.MlCpuController
 import com.myurrrjj.chronicle.core.ml.SemanticEmbedder
 import com.myurrrjj.chronicle.core.ml.SemanticModelConfig
 import com.myurrrjj.chronicle.core.ml.SemanticVectorCodec
@@ -36,7 +37,9 @@ class SemanticIndexingRunner @Inject constructor(
     private val videoKeyframeExtractor: VideoKeyframeExtractor,
     private val registry: BackgroundTaskRegistry,
     private val gate: MlExecutionGate,
+    private val mlCpuController: MlCpuController,
     private val contentResolver: ContentResolver
+
 ) {
 
     private data class SemanticItemResult(
@@ -49,14 +52,12 @@ class SemanticIndexingRunner @Inject constructor(
     ): RunnerOutcome {
         try {
             onProgressNotification("Preparing your library…", 0, 0)
-
             if (!SemanticModelConfig.isModelDownloaded(context)) {
                 registry.setSemanticStatus(
                     SemanticIndexingStatus.PAUSED, "Download the Smart Search model first."
                 )
                 return RunnerOutcome.SUCCESS
             }
-
             if (isPauseRequested()) {
                 registry.confirmSemanticPaused(0, 0)
                 return RunnerOutcome.SUCCESS
@@ -66,12 +67,10 @@ class SemanticIndexingRunner @Inject constructor(
             val alreadyProcessedIds =
                 semanticDao.getProcessedMediaIds(SemanticModelConfig.MODEL_VERSION).toSet()
             val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
-
+            val profile = mlCpuController.currentProfile()
             val totalLibrary = allMedia.size
             var processedCount = totalLibrary - pendingMedia.size
-
             registry.beginSemantic(total = totalLibrary, processed = processedCount)
-
             if (pendingMedia.isEmpty()) {
                 registry.completeSemantic(totalLibrary)
                 return RunnerOutcome.SUCCESS
@@ -79,10 +78,8 @@ class SemanticIndexingRunner @Inject constructor(
 
             var pausedOut = false
             var gatePaused = false
-
-            for (chunk in pendingMedia.chunked(BATCH_SIZE)) {
+            for (chunk in pendingMedia.chunked(profile.batchSize)) {
                 currentCoroutineContext().ensureActive()
-
                 if (isPauseRequested()) {
                     yield()
                     if (isPauseRequested()) {
@@ -90,58 +87,46 @@ class SemanticIndexingRunner @Inject constructor(
                         break
                     }
                 }
-
                 val embeddings = mutableListOf<SemanticEmbeddingEntity>()
                 val statuses = mutableListOf<SemanticProcessingStatusEntity>()
                 val batchMediaIds = mutableListOf<Long>()
-
                 for (media in chunk) {
                     currentCoroutineContext().ensureActive()
 
                     if (gate.shouldPauseBackgroundWork()) {
                         gatePaused = true
                         break
-
                     }
-
                     val result = processSingleMedia(media) ?: continue
-
                     batchMediaIds.add(media.id)
                     embeddings.addAll(result.embeddings)
                     statuses.add(result.status)
                     processedCount++
-
                     registry.reportSemantic(
                         processed = processedCount, total = totalLibrary, currentItem = media.name
                     )
                 }
-
                 if (batchMediaIds.isNotEmpty()) {
                     semanticDao.commitProcessedBatch(batchMediaIds, embeddings, statuses)
                 }
-
                 registry.reportSemantic(
                     processed = processedCount, total = totalLibrary, currentItem = null
                 )
                 onProgressNotification(
                     "Indexed $processedCount of $totalLibrary items", processedCount, totalLibrary
                 )
-
                 if (gatePaused) break
             }
-
             if (gatePaused) {
                 registry.confirmSemanticPaused(
-                    processedCount, totalLibrary, "Paused while device cools down"
+                    processedCount, totalLibrary, "Paused while device is busy"
                 )
                 return RunnerOutcome.RETRY
             }
-
             if (pausedOut) {
                 registry.confirmSemanticPaused(processedCount, totalLibrary)
                 return RunnerOutcome.SUCCESS
             }
-
             if (processedCount >= totalLibrary) {
                 registry.completeSemantic(totalLibrary)
             } else {
@@ -176,7 +161,6 @@ class SemanticIndexingRunner @Inject constructor(
     private suspend fun processSingleMedia(media: MediaAsset): SemanticItemResult? {
         if (media.isVideo) {
             val embeddings = mutableListOf<SemanticEmbeddingEntity>()
-
             videoKeyframeExtractor.extractKeyframes(media.uriString)
                 .collect { (timestampMs, bitmap) ->
                     val vector = semanticEmbedder.embedBitmap(bitmap) ?: return@collect
@@ -190,9 +174,7 @@ class SemanticIndexingRunner @Inject constructor(
                         )
                     )
                 }
-
             if (embeddings.isEmpty()) return null
-
             return SemanticItemResult(
                 embeddings = embeddings, status = SemanticProcessingStatusEntity(
                     mediaId = media.id,
@@ -202,8 +184,6 @@ class SemanticIndexingRunner @Inject constructor(
                 )
             )
         }
-
-
         val bitmap = BitmapLoader.loadBitmap(
             contentResolver = contentResolver,
             uriString = media.uriString,
@@ -239,7 +219,6 @@ class SemanticIndexingRunner @Inject constructor(
 
     private companion object {
         const val TAG = "SemanticIndexingRunner"
-        const val BATCH_SIZE = 10
         const val IMAGE_MAX_EDGE_PX = 512
         const val MAX_ATTEMPTS = 3
     }
