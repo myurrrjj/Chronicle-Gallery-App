@@ -37,9 +37,7 @@ class SemanticVectorStore @Inject constructor(
     ): List<SemanticHit> {
         val snapshot = loadEntries()
         if (snapshot.isEmpty()) return emptyList()
-
         val best = HashMap<Long, SemanticHit>()
-
         for (entry in snapshot) {
             val score = SemanticVectorCodec.dotProduct(queryVector, entry.vector)
             if (score < minScore) continue

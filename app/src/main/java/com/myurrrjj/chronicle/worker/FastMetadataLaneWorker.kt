@@ -1,6 +1,7 @@
 package com.myurrrjj.chronicle.worker
 
 import android.content.Context
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.myurrrjj.chronicle.core.work.runner.RunnerOutcome
@@ -10,6 +11,7 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@HiltWorker
 class FastMetadataLaneWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,

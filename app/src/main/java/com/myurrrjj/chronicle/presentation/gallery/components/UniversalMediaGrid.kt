@@ -47,6 +47,7 @@ import com.myurrrjj.chronicle.domain.model.MediaAsset
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.time.Duration.Companion.milliseconds
@@ -73,7 +74,7 @@ fun UniversalMediaGrid(
     openedAlbumCoverId: Long? = null,
     rangeStartMediaId: Long? = null,
     onScrollStateChanged: (Boolean) -> Unit = {},
-    matchedTimestamps: ImmutableMap<Long, Long> = emptyMap()
+    matchedTimestamps: ImmutableMap<Long, Long> = persistentMapOf()
 ) {
     val spacing = 2.dp
     val sidePadding = 2.dp
