@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -43,6 +44,7 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+
 @Singleton
 class GalleryWorkOrchestrator @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -72,6 +74,22 @@ class GalleryWorkOrchestrator @Inject constructor(
         val total: Int
     )
 
+    private data class LaneState(
+        val running: Boolean, val queued: Boolean, val failed: Boolean
+    )
+
+    private fun laneState(oneTimeName: String, periodicName: String): Flow<LaneState> = combine(
+        workManager.getWorkInfosForUniqueWorkFlow(oneTimeName),
+        workManager.getWorkInfosForUniqueWorkFlow(periodicName)
+    ) { oneTime, periodic ->
+        LaneState(
+            running = (oneTime + periodic).any { it.state == WorkInfo.State.RUNNING },
+            queued = oneTime.any {
+                it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+            },
+            failed = oneTime.any { it.state == WorkInfo.State.FAILED })
+    }
+
     val tasksSnapshot: StateFlow<BackgroundTasksSnapshot> = registry.snapshot
     val locationProgress: Flow<LocationIndexingProgress> = registry.locationState
     val searchStatus: Flow<SearchIndexingStatus> = registry.searchState
@@ -90,13 +108,12 @@ class GalleryWorkOrchestrator @Inject constructor(
             faces = faces,
             total = total
         )
-    }.combine(workManager.getWorkInfosForUniqueWorkFlow(LANE_HEAVY_ML)) { snapshot, infos ->
-        snapshot.toProgress(pickActiveInfo(infos, TAG_HEAVY_FACES))
+    }.combine(laneState(LANE_ML_FACES, LANE_ML_FACES_PERIODIC)) { snapshot, lane ->
+        snapshot.toProgress(lane)
     }
 
     val modelDownloadProgress: Flow<ModelDownloadProgress> = combine(
-        registry.modelDownloadState,
-        workManager.getWorkInfosForUniqueWorkFlow(LANE_MODEL_DOWNLOAD)
+        registry.modelDownloadState, workManager.getWorkInfosForUniqueWorkFlow(LANE_MODEL_DOWNLOAD)
     ) { tracked, infos ->
         tracked to pickActiveInfo(infos, LANE_MODEL_DOWNLOAD)
     }.map { (tracked, info) ->
@@ -140,8 +157,8 @@ class GalleryWorkOrchestrator @Inject constructor(
             processed = processed,
             total = total
         )
-    }.combine(workManager.getWorkInfosForUniqueWorkFlow(LANE_HEAVY_ML)) { snapshot, infos ->
-        snapshot.toProgress(pickActiveInfo(infos, TAG_HEAVY_SEMANTIC))
+    }.combine(laneState(LANE_ML_SEMANTIC, LANE_ML_SEMANTIC_PERIODIC)) { snapshot, lane ->
+        snapshot.toProgress(lane)
     }
 
 
@@ -167,8 +184,7 @@ class GalleryWorkOrchestrator @Inject constructor(
     suspend fun ensurePeriodicMetadataSync() {
         val request =
             PeriodicWorkRequestBuilder<FastMetadataLaneWorker>(12, TimeUnit.HOURS).setInitialDelay(
-                12,
-                TimeUnit.HOURS
+                12, TimeUnit.HOURS
             ).setInputData(workDataOf(FastMetadataLaneWorker.KEY_FORCE_SCAN to true))
                 .setConstraints(
                     Constraints.Builder().setRequiresBatteryNotLow(true).build()
@@ -217,49 +233,51 @@ class GalleryWorkOrchestrator @Inject constructor(
         settingsRepository.updateFaceIndexingOptions(options)
         settingsRepository.setFaceIndexingPaused(false)
         registry.setFaceStatus(FaceIndexingStatus.QUEUED, "Preparing…")
-        enqueueHeavyMlFaces(options)
+        enqueueFaceSlice(options)
+        ensurePeriodicMlSlices()
     }
 
     suspend fun resumeFaceIndexing() {
         val options = settingsRepository.settings.first().faceIndexingOptions
         settingsRepository.setFaceIndexingPaused(false)
         registry.setFaceStatus(FaceIndexingStatus.QUEUED, "Resuming…")
-        enqueueHeavyMlFaces(options)
+        enqueueFaceSlice(options)
+        ensurePeriodicMlSlices()
     }
 
     suspend fun pauseFaceIndexing() {
         settingsRepository.setFaceIndexingPaused(true)
         registry.requestFacePause()
+        workManager.cancelUniqueWork(LANE_ML_FACES_PERIODIC)
     }
 
     suspend fun forceStopFaceIndexing() {
         settingsRepository.setFaceIndexingPaused(true)
         registry.setFaceStatus(FaceIndexingStatus.PAUSED, "Stopped")
-        workManager.cancelUniqueWork(LANE_HEAVY_ML)
+        workManager.cancelUniqueWork(LANE_ML_FACES)
+        workManager.cancelUniqueWork(LANE_ML_FACES_PERIODIC)
     }
 
     suspend fun resetFaceIndexing() {
-        workManager.cancelUniqueWork(LANE_HEAVY_ML)
+        workManager.cancelUniqueWork(LANE_ML_FACES)
+        workManager.cancelUniqueWork(LANE_ML_FACES_PERIODIC)
         settingsRepository.setFaceIndexingPaused(false)
         faceRepository.resetFaceIndexing()
         registry.resetFace()
     }
 
-    suspend fun updateFaceIndexingOptions(options: FaceIndexingOptions) {
-        settingsRepository.updateFaceIndexingOptions(options)
-    }
-
-    suspend fun autoStartFaceIndexingIfNeeded() {
+    suspend fun reconcileInAppTickle() {
+        ensurePeriodicMlSlices()
         val settings = settingsRepository.settings.first()
-        if (settings.faceIndexingPaused) return
-        if (settings.faceIndexingOptions.schedule != FaceIndexingSchedule.ON_APP_OPEN) return
-        if (hasRunningHeavyMlWork()) return
-
-        val current = faceProgress.first()
-        if (current.pending <= 0) return
-
-        registry.setFaceStatus(FaceIndexingStatus.QUEUED, "Resuming…")
-        enqueueHeavyMlFaces(settings.faceIndexingOptions)
+        val facesAuto = settings.faceIndexingOptions.schedule != FaceIndexingSchedule.MANUAL_ONLY
+        if (facesAuto && !settings.faceIndexingPaused && faceProgress.first().pending > 0) {
+            enqueueFaceSlice(settings.faceIndexingOptions)
+        }
+        val semanticReady =
+            settings.semanticSearchEnabled && SemanticModelConfig.isModelDownloaded(context)
+        if (semanticReady && !settings.semanticIndexingPaused && semanticProgress.first().pending > 0) {
+            enqueueSemanticSlice()
+        }
     }
 
     suspend fun startModelDownload(wifiOnly: Boolean) {
@@ -275,7 +293,8 @@ class GalleryWorkOrchestrator @Inject constructor(
 
     suspend fun deleteSemanticModelAndIndex() {
         workManager.cancelUniqueWork(LANE_MODEL_DOWNLOAD)
-        workManager.cancelUniqueWork(LANE_HEAVY_ML)
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC)
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC_PERIODIC)
         settingsRepository.setSemanticIndexingPaused(false)
         semanticDao.clearAllSemanticData()
         semanticEmbedder.close()
@@ -296,7 +315,8 @@ class GalleryWorkOrchestrator @Inject constructor(
         }
         settingsRepository.setSemanticIndexingPaused(false)
         registry.setSemanticStatus(SemanticIndexingStatus.QUEUED, "Preparing…")
-        enqueueSemanticIndexing()
+        enqueueSemanticSlice(reportBusy = true)
+        ensurePeriodicMlSlices()
     }
 
     suspend fun resumeSemanticIndexing() {
@@ -308,16 +328,19 @@ class GalleryWorkOrchestrator @Inject constructor(
         }
         settingsRepository.setSemanticIndexingPaused(false)
         registry.setSemanticStatus(SemanticIndexingStatus.QUEUED, "Resuming…")
-        enqueueSemanticIndexing()
+        enqueueSemanticSlice(reportBusy = true)
+        ensurePeriodicMlSlices()
     }
 
     suspend fun pauseSemanticIndexing() {
         settingsRepository.setSemanticIndexingPaused(true)
         registry.requestSemanticPause()
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC_PERIODIC)
     }
 
     suspend fun resetSemanticIndexing() {
-        workManager.cancelUniqueWork(LANE_HEAVY_ML).result.await()
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC).result.await()
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC_PERIODIC).result.await()
         settingsRepository.setSemanticIndexingPaused(false)
         semanticDao.clearAllSemanticData()
         registry.resetSemantic()
@@ -328,9 +351,13 @@ class GalleryWorkOrchestrator @Inject constructor(
         workManager.cancelUniqueWork(LANE_FAST_METADATA_PERIODIC)
         workManager.cancelUniqueWork(LANE_BACKGROUND_CACHE)
         workManager.cancelUniqueWork(LANE_BACKGROUND_CACHE_PERIODIC)
-        workManager.cancelUniqueWork(LANE_HEAVY_ML)
+        workManager.cancelUniqueWork(LANE_ML_FACES)
+        workManager.cancelUniqueWork(LANE_ML_FACES_PERIODIC)
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC)
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC_PERIODIC)
         workManager.cancelUniqueWork(LANE_MODEL_DOWNLOAD)
     }
+
 
     private suspend fun enqueueModelDownload(wifiOnly: Boolean) {
         val network = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
@@ -344,91 +371,139 @@ class GalleryWorkOrchestrator @Inject constructor(
         ).result.await()
     }
 
-    private suspend fun enqueueSemanticIndexing() {
-        if (hasRunningHeavyMlWork()) {
-            registry.setSemanticStatus(
-                SemanticIndexingStatus.PAUSED,
-                "Another indexing job is running. Try again when it finishes."
-            )
-            return
-        }
+    private fun heavyMlRequest(
+        runFaces: Boolean, runSemantic: Boolean, constraints: Constraints
+    ): OneTimeWorkRequest = OneTimeWorkRequestBuilder<HeavyMlLaneWorker>().setInputData(
+        workDataOf(
+            HeavyMlLaneWorker.KEY_RUN_FACES to runFaces,
+            HeavyMlLaneWorker.KEY_RUN_SEMANTIC to runSemantic
+        )
+    ).setConstraints(constraints).build()
 
-        val schedule = settingsRepository.settings.first().semanticIndexingSchedule
-        val request = OneTimeWorkRequestBuilder<HeavyMlLaneWorker>().setInputData(
-            workDataOf(
-                HeavyMlLaneWorker.KEY_RUN_FACES to false,
-                HeavyMlLaneWorker.KEY_RUN_SEMANTIC to true
-            )
-        ).setConstraints(buildSemanticConstraints(schedule)).addTag(LANE_HEAVY_ML)
-            .addTag(TAG_HEAVY_SEMANTIC).build()
-
-        workManager.enqueueUniqueWork(
-            LANE_HEAVY_ML, ExistingWorkPolicy.REPLACE, request
-        ).result.await()
-    }
-
-    private fun buildSemanticConstraints(schedule: FaceIndexingSchedule): Constraints {
+    private fun mlConstraints(
+        pauseOnLowBattery: Boolean = true,
+        pauseOnLowStorage: Boolean = true,
+        schedule: FaceIndexingSchedule? = null
+    ): Constraints {
         val needsCharging =
             schedule == FaceIndexingSchedule.WHILE_CHARGING || schedule == FaceIndexingSchedule.WHEN_IDLE
         val needsIdle = schedule == FaceIndexingSchedule.WHEN_IDLE
 
-        return Constraints.Builder().setRequiresBatteryNotLow(true)
-            .setRequiresStorageNotLow(true).setRequiresCharging(needsCharging)
+        return Constraints.Builder().setRequiresBatteryNotLow(pauseOnLowBattery)
+            .setRequiresStorageNotLow(pauseOnLowStorage).setRequiresCharging(needsCharging)
             .setRequiresDeviceIdle(needsIdle).build()
     }
 
-    private suspend fun enqueueHeavyMlFaces(options: FaceIndexingOptions) {
+    private suspend fun enqueueFaceSlice(options: FaceIndexingOptions) {
         if (hasRunningHeavyMlWork()) return
 
-        val request = OneTimeWorkRequestBuilder<HeavyMlLaneWorker>().setInputData(
-            workDataOf(
-                HeavyMlLaneWorker.KEY_RUN_FACES to true,
-                HeavyMlLaneWorker.KEY_RUN_SEMANTIC to false
+        val request = heavyMlRequest(
+            runFaces = true, runSemantic = false, constraints = mlConstraints(
+                pauseOnLowBattery = options.pauseOnLowBattery,
+                pauseOnLowStorage = options.pauseOnLowStorage,
+                schedule = options.schedule
             )
-        ).setConstraints(buildHeavyMlConstraints(options)).addTag(LANE_HEAVY_ML)
-            .addTag(TAG_HEAVY_FACES).build()
+        )
+
+        workManager.enqueueUniqueWork(LANE_ML_FACES, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    private suspend fun enqueueSemanticSlice(reportBusy: Boolean = false) {
+        if (hasRunningHeavyMlWork()) {
+            if (reportBusy) {
+                registry.setSemanticStatus(
+                    SemanticIndexingStatus.PAUSED,
+                    "Another indexing job is running. Try again when it finishes."
+                )
+            }
+            return
+        }
+
+        val request = heavyMlRequest(
+            runFaces = false, runSemantic = true, constraints = mlConstraints()
+        )
 
         workManager.enqueueUniqueWork(
-            LANE_HEAVY_ML, ExistingWorkPolicy.REPLACE, request
+            LANE_ML_SEMANTIC, ExistingWorkPolicy.REPLACE, request
+        ).result.await()
+    }
+
+    suspend fun ensurePeriodicMlSlices() {
+        val settings = settingsRepository.settings.first()
+
+        if (settings.faceIndexingOptions.schedule != FaceIndexingSchedule.MANUAL_ONLY && !settings.faceIndexingPaused) {
+            enqueuePeriodicMlSlice(
+                uniqueName = LANE_ML_FACES_PERIODIC,
+                runFaces = true,
+                runSemantic = false,
+                constraints = mlConstraints(
+                    pauseOnLowBattery = settings.faceIndexingOptions.pauseOnLowBattery,
+                    pauseOnLowStorage = settings.faceIndexingOptions.pauseOnLowStorage,
+                    schedule = settings.faceIndexingOptions.schedule
+                )
+            )
+        }
+
+        if (settings.semanticSearchEnabled && !settings.semanticIndexingPaused && SemanticModelConfig.isModelDownloaded(
+                context
+            )
+        ) {
+            enqueuePeriodicMlSlice(
+                uniqueName = LANE_ML_SEMANTIC_PERIODIC,
+                runFaces = false,
+                runSemantic = true,
+                constraints = mlConstraints()
+            )
+        }
+    }
+
+    private fun enqueuePeriodicMlSlice(
+        uniqueName: String, runFaces: Boolean, runSemantic: Boolean, constraints: Constraints
+    ) {
+        val request = PeriodicWorkRequestBuilder<HeavyMlLaneWorker>(
+            PERIODIC_ML_INTERVAL_HOURS, TimeUnit.HOURS, PERIODIC_ML_FLEX_HOURS, TimeUnit.HOURS
+        ).setInitialDelay(
+            PERIODIC_ML_INITIAL_DELAY_MINUTES.random().toLong(), TimeUnit.MINUTES
+        ).setInputData(
+            workDataOf(
+                HeavyMlLaneWorker.KEY_RUN_FACES to runFaces,
+                HeavyMlLaneWorker.KEY_RUN_SEMANTIC to runSemantic
+            )
+        ).setConstraints(constraints).build()
+
+        workManager.enqueueUniquePeriodicWork(
+            uniqueName, ExistingPeriodicWorkPolicy.UPDATE, request
         )
     }
 
-    private fun buildHeavyMlConstraints(options: FaceIndexingOptions): Constraints {
-        val needsCharging =
-            options.schedule == FaceIndexingSchedule.WHILE_CHARGING || options.schedule == FaceIndexingSchedule.WHEN_IDLE
-        val needsIdle = options.schedule == FaceIndexingSchedule.WHEN_IDLE
+    private suspend fun hasRunningHeavyMlWork(): Boolean {
+        val oneTime = listOf(
+            LANE_ML_FACES, LANE_ML_SEMANTIC
+        ).flatMap { workManager.getWorkInfosForUniqueWorkFlow(it).first() }
+        val periodic = listOf(
+            LANE_ML_FACES_PERIODIC, LANE_ML_SEMANTIC_PERIODIC
+        ).flatMap { workManager.getWorkInfosForUniqueWorkFlow(it).first() }
 
-        return Constraints.Builder().setRequiresBatteryNotLow(options.pauseOnLowBattery)
-            .setRequiresStorageNotLow(options.pauseOnLowStorage).setRequiresCharging(needsCharging)
-            .setRequiresDeviceIdle(needsIdle).build()
+        return (oneTime + periodic).any { it.state == WorkInfo.State.RUNNING } || oneTime.any {
+            it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+        }
     }
-
-    private suspend fun hasRunningHeavyMlWork(): Boolean =
-        workManager.getWorkInfosForUniqueWorkFlow(LANE_HEAVY_ML).first()
-            .any {
-                it.state == WorkInfo.State.RUNNING ||
-                        it.state == WorkInfo.State.ENQUEUED ||
-                        it.state == WorkInfo.State.BLOCKED
-            }
 
     private fun pickActiveInfo(infos: List<WorkInfo>, tag: String): WorkInfo? {
         val tagged = infos.filter { it.tags.contains(tag) }
-        return tagged.firstOrNull { it.state == WorkInfo.State.RUNNING }
-            ?: tagged.firstOrNull {
-                it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
-            }
-            ?: tagged.firstOrNull { it.state == WorkInfo.State.FAILED }
-            ?: tagged.lastOrNull()
+        return tagged.firstOrNull { it.state == WorkInfo.State.RUNNING } ?: tagged.firstOrNull {
+            it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED
+        } ?: tagged.firstOrNull { it.state == WorkInfo.State.FAILED } ?: tagged.lastOrNull()
     }
 
-    private fun SemanticSnapshot.toProgress(info: WorkInfo?): SemanticIndexingProgress {
-        val workerRunning = info?.state == WorkInfo.State.RUNNING
-        val workerQueued =
-            info?.state == WorkInfo.State.ENQUEUED || info?.state == WorkInfo.State.BLOCKED
-        val workerFailed = info?.state == WorkInfo.State.FAILED
+    private fun SemanticSnapshot.toProgress(lane: LaneState): SemanticIndexingProgress {
+        val workerRunning = lane.running
+        val workerQueued = lane.queued
+        val workerFailed = lane.failed
 
-        val live = workerRunning &&
-                (tracked.status == SemanticIndexingStatus.RUNNING || tracked.status == SemanticIndexingStatus.PAUSING)
+
+        val live =
+            workerRunning && (tracked.status == SemanticIndexingStatus.RUNNING || tracked.status == SemanticIndexingStatus.PAUSING)
 
         val effectiveProcessed = if (live) maxOf(tracked.processed, processed) else processed
         val effectiveTotal = if (total > 0) total else tracked.total
@@ -454,23 +529,23 @@ class GalleryWorkOrchestrator @Inject constructor(
             total = effectiveTotal,
             currentItem = if (live) tracked.currentItem else null,
             message = when {
-                status == SemanticIndexingStatus.PAUSING -> "Finishing the current batch…"
-                status == SemanticIndexingStatus.QUEUED -> "Waiting for charging / idle"
+                status == SemanticIndexingStatus.QUEUED -> "Queued for next quiet run"
                 status == SemanticIndexingStatus.FAILED -> tracked.message
                     ?: "Indexing stopped unexpectedly"
 
-                status == SemanticIndexingStatus.PAUSED -> tracked.message
+                status == SemanticIndexingStatus.PAUSED -> tracked.message ?: "Paused"
+
+
                 live -> tracked.message
                 else -> null
             }
         )
     }
 
-    private fun FaceSnapshot.toProgress(info: WorkInfo?): FaceIndexingProgress {
-        val workerRunning = info?.state == WorkInfo.State.RUNNING
-        val workerQueued =
-            info?.state == WorkInfo.State.ENQUEUED || info?.state == WorkInfo.State.BLOCKED
-        val workerFailed = info?.state == WorkInfo.State.FAILED
+    private fun FaceSnapshot.toProgress(lane: LaneState): FaceIndexingProgress {
+        val workerRunning = lane.running
+        val workerQueued = lane.queued
+        val workerFailed = lane.failed
 
         val live =
             workerRunning && (tracked.status == FaceIndexingStatus.RUNNING || tracked.status == FaceIndexingStatus.PAUSING)
@@ -500,10 +575,11 @@ class GalleryWorkOrchestrator @Inject constructor(
             facesFound = faces,
             currentItem = if (live) tracked.currentItem else null,
             message = when {
-                status == FaceIndexingStatus.PAUSING -> "Finishing the current batch…"
-                status == FaceIndexingStatus.QUEUED -> "Waiting for charging / idle"
+                status == FaceIndexingStatus.QUEUED -> "Queued for next quiet run"
                 status == FaceIndexingStatus.FAILED -> tracked.message
                     ?: "Indexing stopped unexpectedly"
+
+                status == FaceIndexingStatus.PAUSED -> tracked.message ?: "Paused"
 
                 live -> tracked.message
                 else -> null
@@ -516,9 +592,14 @@ class GalleryWorkOrchestrator @Inject constructor(
         const val LANE_FAST_METADATA_PERIODIC = "chronicle_fast_metadata_periodic"
         const val LANE_BACKGROUND_CACHE = "chronicle_background_cache"
         const val LANE_BACKGROUND_CACHE_PERIODIC = "chronicle_background_cache_periodic"
-        const val LANE_HEAVY_ML = "chronicle_heavy_ml"
+        const val LANE_ML_FACES = "chronicle_ml_faces"
+        const val LANE_ML_FACES_PERIODIC = "chronicle_ml_faces_periodic"
+        const val LANE_ML_SEMANTIC = "chronicle_ml_semantic"
+        const val LANE_ML_SEMANTIC_PERIODIC = "chronicle_ml_semantic_periodic"
         const val LANE_MODEL_DOWNLOAD = "chronicle_model_download"
-        const val TAG_HEAVY_FACES = "heavy_ml_faces"
-        const val TAG_HEAVY_SEMANTIC = "heavy_ml_semantic"
+        const val PERIODIC_ML_INTERVAL_HOURS = 3L
+        const val PERIODIC_ML_FLEX_HOURS = 1L
+        val PERIODIC_ML_INITIAL_DELAY_MINUTES = 15..45
     }
+
 }

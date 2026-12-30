@@ -39,6 +39,9 @@ class HeavyMlLaneWorker @AssistedInject constructor(
         if (!runFaces && !runSemantic) {
             return@withContext Result.success()
         }
+        if (gate.isHeavyMlActive.value) {
+            return@withContext Result.success()
+        }
 
         gate.withHeavyMlLock {
             val outcomes = mutableListOf<RunnerOutcome>()

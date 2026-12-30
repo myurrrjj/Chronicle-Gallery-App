@@ -882,7 +882,7 @@ class GalleryViewModel @Inject constructor(
 
             if (!autoStartChecked) {
                 autoStartChecked = true
-                workOrchestrator.autoStartFaceIndexingIfNeeded()
+                workOrchestrator.reconcileInAppTickle()
             }
 
         } catch (e: CancellationException) {
