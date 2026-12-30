@@ -45,6 +45,7 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -114,6 +115,12 @@ fun SearchScreen(
             }
         }
     }
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.onGridScrollStateChanged(false)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -124,7 +131,8 @@ fun SearchScreen(
             state = state,
             sharedTransitionScope = sharedTransitionScope,
             onEvent = viewModel::setEvent,
-            onNavigateBack = onNavigateBack
+            onNavigateBack = onNavigateBack,
+            onScrollStateChanged = viewModel::onGridScrollStateChanged
         )
     }
 }
@@ -203,7 +211,8 @@ private fun ActiveSearchContent(
     state: SearchState,
     onEvent: (SearchEvent) -> Unit,
     onNavigateBack: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope
+    sharedTransitionScope: SharedTransitionScope,
+    onScrollStateChanged: (Boolean) -> Unit
 ) {
     val gridCacheWindow = remember {
         LazyLayoutCacheWindow(aheadFraction = 0.25f, behindFraction = 0.10f)
@@ -371,8 +380,10 @@ private fun ActiveSearchContent(
                             sharedTransitionScope = sharedTransitionScope,
                             tabAnimatedVisibilityScope = animatedVisibilityScope,
                             albumAnimatedVisibilityScope = animatedVisibilityScope,
-                            matchedTimestamps = state.matchedTimestamps
-                        )
+                            matchedTimestamps = state.matchedTimestamps,
+                            onScrollStateChanged = onScrollStateChanged,
+
+                            )
                     }
 
                     androidx.compose.animation.AnimatedVisibility(

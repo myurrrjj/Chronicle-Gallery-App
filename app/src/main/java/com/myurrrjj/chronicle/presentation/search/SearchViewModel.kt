@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
 import com.myurrrjj.chronicle.core.search.PeopleQueryParser
 import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
+import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
 import com.myurrrjj.chronicle.domain.model.PersonCluster
@@ -45,7 +46,8 @@ class SearchViewModel @Inject constructor(
     private val faceRepository: FaceRepository,
     private val settingsRepository: SettingsRepository,
     private val groupMediaUseCase: GroupMediaUseCase,
-    private val workOrchestrator: GalleryWorkOrchestrator
+    private val workOrchestrator: GalleryWorkOrchestrator,
+    private val mlExecutionGate: MlExecutionGate
 ) : BaseViewModel<SearchEvent, SearchState, SearchEffect>() {
 
     private val searchQueryFlow = MutableStateFlow("")
@@ -86,6 +88,10 @@ class SearchViewModel @Inject constructor(
 
     fun updateMedia(media: List<MediaAsset>) {
         mediaFlow.value = media
+    }
+
+    fun onGridScrollStateChanged(isScrolling: Boolean) {
+        mlExecutionGate.setGridScrolling(isScrolling)
     }
 
     override fun handleEvent(event: SearchEvent) {
@@ -416,8 +422,7 @@ class SearchViewModel @Inject constructor(
             }.collect { (active, progress) ->
                 setState {
                     copy(
-                        isSemanticActive = active,
-                        semanticIndexing = progress
+                        isSemanticActive = active, semanticIndexing = progress
                     )
                 }
             }

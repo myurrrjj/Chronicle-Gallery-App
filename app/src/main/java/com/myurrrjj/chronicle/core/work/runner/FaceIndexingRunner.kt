@@ -78,13 +78,13 @@ class FaceIndexingRunner @Inject constructor(
 
             val cropDir = File(context.filesDir, CROP_DIR).apply { mkdirs() }
             var pausedOut = false
-            var thermalPaused = false
+            var gatePaused = false
 
             for (chunk in pendingMedia.chunked(BATCH_SIZE)) {
                 currentCoroutineContext().ensureActive()
 
-                if (gate.isThermallyThrottled.value) {
-                    thermalPaused = true
+                if (gate.shouldPauseBackgroundWork()) {
+                    gatePaused = true
                     break
                 }
 
@@ -160,7 +160,7 @@ class FaceIndexingRunner @Inject constructor(
                 )
             }
 
-            if (thermalPaused) {
+            if (gatePaused) {
                 registry.confirmFacePaused(
                     processed = processedCount,
                     total = totalLibrary,
@@ -233,9 +233,7 @@ class FaceIndexingRunner @Inject constructor(
         if (media.isVideo) return processVideo(media)
 
         val bitmap = BitmapLoader.loadBitmap(
-            contentResolver = contentResolver,
-            uriString = media.uriString,
-            maxDimension = 1600
+            contentResolver = contentResolver, uriString = media.uriString, maxDimension = 1600
         ) ?: return emptyList()
         return try {
             val faces = faceDetector.detectFaces(bitmap)
@@ -291,9 +289,10 @@ class FaceIndexingRunner @Inject constructor(
         var nextIndex = 0
 
         try {
-            videoKeyframeExtractor
-                .extractKeyframes(media.uriString, maxEdgePx = VIDEO_FRAME_MAX_EDGE_PX)
-                .takeWhile { results.size < MAX_FACES_PER_VIDEO }
+            videoKeyframeExtractor.extractKeyframes(
+                media.uriString,
+                maxEdgePx = VIDEO_FRAME_MAX_EDGE_PX
+            ).takeWhile { results.size < MAX_FACES_PER_VIDEO }
                 .collect { (timestampMs, bitmap) ->
                     val faces = faceDetector.detectFaces(bitmap)
 

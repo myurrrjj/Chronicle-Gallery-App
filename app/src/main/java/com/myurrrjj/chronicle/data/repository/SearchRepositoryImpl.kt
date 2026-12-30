@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.myurrrjj.chronicle.core.ml.SemanticEmbedder
 import com.myurrrjj.chronicle.core.search.SemanticHit
 import com.myurrrjj.chronicle.core.search.SemanticVectorStore
+import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.data.local.GalleryDatabase
 import com.myurrrjj.chronicle.data.local.dao.FaceDao
 import com.myurrrjj.chronicle.data.local.dao.SearchDao
@@ -40,7 +41,8 @@ class SearchRepositoryImpl @Inject constructor(
     private val database: GalleryDatabase,
     private val semanticEmbedder: SemanticEmbedder,
     private val semanticVectorStore: SemanticVectorStore,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val executionGate: MlExecutionGate
 ) : SearchRepository {
 
     private val syncMutex = Mutex()
@@ -151,48 +153,53 @@ class SearchRepositoryImpl @Inject constructor(
     }
 
     override suspend fun searchMedia(request: PeopleSearchRequest): List<SearchResultItem> =
-        withContext(Dispatchers.IO) {
-            val textQuery = request.residualText.ifBlank { request.rawQuery }
-            val semanticActive = textQuery.isNotBlank() && isSemanticReady()
-
-            if (request.isSoftCommonWordMatch) {
-                val peopleIds = resolvePeopleMediaIds(request)
-                val lexicalIds = searchMediaIds(request.rawQuery)
-                val semantic = semanticHits(request.rawQuery, semanticActive)
-                val fused = fuse(lexicalIds, semantic)
-                val peopleItems = peopleIds.map { SearchResultItem(it) }
-                return@withContext (fused + peopleItems).distinctBy { it.mediaId }
-            }
-
-            if (!request.hasPeopleFilter) {
-                if (textQuery.isBlank()) return@withContext emptyList()
-                val lexicalIds = searchMediaIds(textQuery)
-                val semantic = semanticHits(textQuery, semanticActive)
-                return@withContext fuse(lexicalIds, semantic)
-            }
-
-            val peopleIds = resolvePeopleMediaIds(request)
-
-            if (request.requiredGroups.isNotEmpty() && peopleIds.isEmpty()) {
-                return@withContext emptyList()
-            }
-
-            if (request.residualText.isBlank()) {
-                return@withContext peopleIds.map { SearchResultItem(it) }
-            }
-
-            val lexicalIds = searchMediaIds(request.residualText).filter { it in peopleIds }
-            val semantic = semanticHits(request.residualText, semanticActive)
-                .filter { it.mediaId in peopleIds }
-            fuse(lexicalIds, semantic)
+        executionGate.withForegroundSearch {
+            searchMediaInternal(request)
         }
+
+    private suspend fun searchMediaInternal(
+        request: PeopleSearchRequest
+    ): List<SearchResultItem> = withContext(Dispatchers.IO) {
+        val textQuery = request.residualText.ifBlank { request.rawQuery }
+        val semanticActive = textQuery.isNotBlank() && isSemanticReady()
+
+        if (request.isSoftCommonWordMatch) {
+            val peopleIds = resolvePeopleMediaIds(request)
+            val lexicalIds = searchMediaIds(request.rawQuery)
+            val semantic = semanticHits(request.rawQuery, semanticActive)
+            val fused = fuse(lexicalIds, semantic)
+            val peopleItems = peopleIds.map { SearchResultItem(it) }
+            return@withContext (fused + peopleItems).distinctBy { it.mediaId }
+        }
+
+        if (!request.hasPeopleFilter) {
+            if (textQuery.isBlank()) return@withContext emptyList()
+            val lexicalIds = searchMediaIds(textQuery)
+            val semantic = semanticHits(textQuery, semanticActive)
+            return@withContext fuse(lexicalIds, semantic)
+        }
+
+        val peopleIds = resolvePeopleMediaIds(request)
+
+        if (request.requiredGroups.isNotEmpty() && peopleIds.isEmpty()) {
+            return@withContext emptyList()
+        }
+
+        if (request.residualText.isBlank()) {
+            return@withContext peopleIds.map { SearchResultItem(it) }
+        }
+
+        val lexicalIds = searchMediaIds(request.residualText).filter { it in peopleIds }
+        val semantic =
+            semanticHits(request.residualText, semanticActive).filter { it.mediaId in peopleIds }
+        fuse(lexicalIds, semantic)
+    }
 
     override suspend fun searchMediaIds(request: PeopleSearchRequest): List<Long> =
         searchMedia(request).map { it.mediaId }
 
     private suspend fun isSemanticReady(): Boolean =
-        semanticEmbedder.isModelReady() &&
-                settingsRepository.settings.first().semanticSearchEnabled
+        semanticEmbedder.isModelReady() && settingsRepository.settings.first().semanticSearchEnabled
 
     private suspend fun semanticHits(query: String, active: Boolean): List<SemanticHit> {
         if (!active) return emptyList()
@@ -201,8 +208,7 @@ class SearchRepositoryImpl @Inject constructor(
     }
 
     private fun fuse(
-        lexicalIds: List<Long>,
-        semantic: List<SemanticHit>
+        lexicalIds: List<Long>, semantic: List<SemanticHit>
     ): List<SearchResultItem> {
         val scores = HashMap<Long, Double>()
         val timestamps = HashMap<Long, Long>()
@@ -216,13 +222,10 @@ class SearchRepositoryImpl @Inject constructor(
             if (hit.bestTimestampMs > 0L) timestamps[hit.mediaId] = hit.bestTimestampMs
         }
 
-        return scores.entries
-            .sortedByDescending { it.value }
-            .map { entry ->
+        return scores.entries.sortedByDescending { it.value }.map { entry ->
                 SearchResultItem(
                     mediaId = entry.key,
-                    matchedTimestampMs = timestamps[entry.key]?.takeIf { it > 0L }
-                )
+                    matchedTimestampMs = timestamps[entry.key]?.takeIf { it > 0L })
             }
     }
 

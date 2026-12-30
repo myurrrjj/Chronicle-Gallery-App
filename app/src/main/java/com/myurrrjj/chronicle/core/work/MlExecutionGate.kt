@@ -12,8 +12,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
+import javax.inject.Singleton
 
+@Singleton
 class MlExecutionGate @Inject constructor(
     @ApplicationContext context: Context
 ) {
@@ -28,6 +31,12 @@ class MlExecutionGate @Inject constructor(
 
     private val _isThermallyThrottled = MutableStateFlow(false)
     val isThermallyThrottled = _isThermallyThrottled.asStateFlow()
+
+    private val activeSearchCount = AtomicInteger(0)
+
+    private val _isSearchActive = MutableStateFlow(false)
+    val isSearchActive: StateFlow<Boolean> = _isThermallyThrottled.asStateFlow()
+
 
     init {
         if (Build.VERSION.SDK_INT >= 29) {
@@ -46,6 +55,23 @@ class MlExecutionGate @Inject constructor(
         _isGridScrolling.value = scrolling
     }
 
+    fun shouldPauseBackgroundWork(): Boolean =
+        _isGridScrolling.value || _isSearchActive.value || _isThermallyThrottled.value
+
+    suspend fun <T> withForegroundSearch(block: suspend () -> T): T {
+        if (activeSearchCount.incrementAndGet() == 1) {
+            _isSearchActive.value = true
+        }
+        try {
+            return block()
+        } finally {
+            if (activeSearchCount.decrementAndGet() == 0) {
+                _isSearchActive.value = false
+
+            }
+        }
+    }
+
     suspend fun <T> withHeavyMlLock(block: suspend () -> T): T {
         return heavyMlMutex.withLock {
             _isHeavyMlActive.value = true
@@ -57,8 +83,9 @@ class MlExecutionGate @Inject constructor(
         }
     }
 
+
     suspend fun waitIfBusyForBackgroundWork() {
-        while (_isGridScrolling.value || _isHeavyMlActive.value || _isThermallyThrottled.value) {
+        while (shouldPauseBackgroundWork() || _isHeavyMlActive.value) {
             currentCoroutineContext().ensureActive()
             val pauseMs = when {
                 _isHeavyMlActive.value || _isThermallyThrottled.value -> 1_000L

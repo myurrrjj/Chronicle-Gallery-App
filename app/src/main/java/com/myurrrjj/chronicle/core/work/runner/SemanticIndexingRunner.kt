@@ -78,7 +78,7 @@ class SemanticIndexingRunner @Inject constructor(
             }
 
             var pausedOut = false
-            var thermalPaused = false
+            var gatePaused = false
 
             for (chunk in pendingMedia.chunked(BATCH_SIZE)) {
                 currentCoroutineContext().ensureActive()
@@ -98,9 +98,10 @@ class SemanticIndexingRunner @Inject constructor(
                 for (media in chunk) {
                     currentCoroutineContext().ensureActive()
 
-                    if (gate.isThermallyThrottled.value) {
-                        thermalPaused = true
+                    if (gate.shouldPauseBackgroundWork()) {
+                        gatePaused = true
                         break
+
                     }
 
                     val result = processSingleMedia(media) ?: continue
@@ -126,10 +127,10 @@ class SemanticIndexingRunner @Inject constructor(
                     "Indexed $processedCount of $totalLibrary items", processedCount, totalLibrary
                 )
 
-                if (thermalPaused) break
+                if (gatePaused) break
             }
 
-            if (thermalPaused) {
+            if (gatePaused) {
                 registry.confirmSemanticPaused(
                     processedCount, totalLibrary, "Paused while device cools down"
                 )
