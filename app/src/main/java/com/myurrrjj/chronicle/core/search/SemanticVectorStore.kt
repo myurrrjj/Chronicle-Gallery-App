@@ -40,6 +40,7 @@ class SemanticVectorStore @Inject constructor(
         val best = HashMap<Long, SemanticHit>()
         for (entry in snapshot) {
             val score = SemanticVectorCodec.dotProduct(queryVector, entry.vector)
+            if (!score.isFinite()) continue
             if (score < minScore) continue
 
             val current = best[entry.mediaId]
