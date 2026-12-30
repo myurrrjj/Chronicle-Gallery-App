@@ -6,7 +6,6 @@ import com.myurrrjj.chronicle.core.presentation.mvi.ViewState
 import com.myurrrjj.chronicle.domain.model.AppSettings
 import com.myurrrjj.chronicle.domain.model.FaceIndexingOptions
 import com.myurrrjj.chronicle.domain.model.FaceIndexingProgress
-import com.myurrrjj.chronicle.domain.model.FaceIndexingSchedule
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.ModelDownloadProgress
 import com.myurrrjj.chronicle.domain.model.SemanticIndexingProgress
@@ -42,12 +41,13 @@ sealed class SettingsEvent : ViewEvent {
     object DismissSemanticSheet : SettingsEvent()
     object DownloadSemanticModel : SettingsEvent()
     data class ChangeSemanticWifiOnly(val wifiOnly: Boolean) : SettingsEvent()
-    data class ChangeSemanticSchedule(val schedule: FaceIndexingSchedule) : SettingsEvent()
+    data class ToggleBoostCpuWhileCharging(val isEnabled: Boolean) : SettingsEvent()
     object CancelModelDownload : SettingsEvent()
     object PauseSemanticIndexing : SettingsEvent()
     object ResumeSemanticIndexing : SettingsEvent()
     object ReindexSemantic : SettingsEvent()
     object DeleteSemanticData : SettingsEvent()
+
 }
 
 sealed class SettingsEffect : ViewSideEffect {

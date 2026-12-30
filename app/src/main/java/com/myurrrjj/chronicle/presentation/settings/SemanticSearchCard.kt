@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,24 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.myurrrjj.chronicle.domain.model.FaceIndexingSchedule
 import com.myurrrjj.chronicle.domain.model.ModelDownloadProgress
 import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
 import com.myurrrjj.chronicle.domain.model.SemanticIndexingProgress
 import com.myurrrjj.chronicle.domain.model.SemanticIndexingStatus
-
-private val semanticSchedules = listOf(
-    FaceIndexingSchedule.MANUAL_ONLY,
-    FaceIndexingSchedule.WHILE_CHARGING,
-    FaceIndexingSchedule.WHEN_IDLE
-)
-
-private fun scheduleLabel(schedule: FaceIndexingSchedule): String = when (schedule) {
-    FaceIndexingSchedule.MANUAL_ONLY -> "Manual"
-    FaceIndexingSchedule.ON_APP_OPEN -> "On open"
-    FaceIndexingSchedule.WHILE_CHARGING -> "While charging"
-    FaceIndexingSchedule.WHEN_IDLE -> "Overnight"
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,12 +50,12 @@ fun SemanticSearchCard(
     download: ModelDownloadProgress,
     indexing: SemanticIndexingProgress,
     wifiOnly: Boolean,
-    schedule: FaceIndexingSchedule,
+    boostWhileCharging: Boolean,
     onToggle: (Boolean) -> Unit,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
-    onScheduleChange: (FaceIndexingSchedule) -> Unit,
+    onBoostChange: (Boolean) -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onReindex: () -> Unit,
@@ -233,27 +218,26 @@ fun SemanticSearchCard(
                         }
                         TextButton(onClick = { confirmDelete = true }) { Text("Delete model") }
                     }
-
-                    if (enabled) {
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = "When should it run?",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            semanticSchedules.forEach { option ->
-                                FilterChip(
-                                    selected = option == schedule,
-                                    onClick = { onScheduleChange(option) },
-                                    label = { Text(scheduleLabel(option)) }
-                                )
-                            }
-                        }
-                    }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Boost CPU processing while charging",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Off by default. Uses extra CPU cores only when plugged in to finish indexing faster. Otherwise Chronicle runs quietly in small background bursts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Switch(checked = boostWhileCharging, onCheckedChange = onBoostChange)
             }
         }
     }

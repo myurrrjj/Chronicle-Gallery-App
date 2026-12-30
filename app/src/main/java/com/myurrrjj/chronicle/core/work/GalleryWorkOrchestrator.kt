@@ -266,6 +266,11 @@ class GalleryWorkOrchestrator @Inject constructor(
         registry.resetFace()
     }
 
+    suspend fun updateFaceIndexingOptions(options: FaceIndexingOptions) {
+        settingsRepository.updateFaceIndexingOptions(options)
+    }
+
+
     suspend fun reconcileInAppTickle() {
         ensurePeriodicMlSlices()
         val settings = settingsRepository.settings.first()

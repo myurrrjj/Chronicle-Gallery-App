@@ -20,5 +20,7 @@ interface SettingsRepository {
     suspend fun setSemanticIndexingPaused(paused: Boolean)
     suspend fun setSemanticDownloadWifiOnly(wifiOnly: Boolean)
     suspend fun setSemanticIndexingSchedule(schedule: FaceIndexingSchedule)
+    suspend fun setBoostCpuWhileCharging(enabled: Boolean)
+
 
 }

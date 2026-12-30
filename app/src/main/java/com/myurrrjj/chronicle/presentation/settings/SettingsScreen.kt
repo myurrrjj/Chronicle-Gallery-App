@@ -228,16 +228,17 @@ fun SettingsScreen(
                             download = state.modelDownload,
                             indexing = state.semanticIndexing,
                             wifiOnly = state.appSettings.semanticDownloadWifiOnly,
-                            schedule = state.appSettings.semanticIndexingSchedule,
+                            boostWhileCharging = state.appSettings.boostCpuWhileCharging,
                             onToggle = { viewModel.setEvent(SettingsEvent.ToggleSemanticSearch(it)) },
                             onDownload = { viewModel.setEvent(SettingsEvent.DownloadSemanticModel) },
                             onCancelDownload = { viewModel.setEvent(SettingsEvent.CancelModelDownload) },
                             onWifiOnlyChange = {
                                 viewModel.setEvent(SettingsEvent.ChangeSemanticWifiOnly(it))
                             },
-                            onScheduleChange = {
-                                viewModel.setEvent(SettingsEvent.ChangeSemanticSchedule(it))
+                            onBoostChange = {
+                                viewModel.setEvent(SettingsEvent.ToggleBoostCpuWhileCharging(it))
                             },
+
                             onPause = { viewModel.setEvent(SettingsEvent.PauseSemanticIndexing) },
                             onResume = { viewModel.setEvent(SettingsEvent.ResumeSemanticIndexing) },
                             onReindex = { viewModel.setEvent(SettingsEvent.ReindexSemantic) },

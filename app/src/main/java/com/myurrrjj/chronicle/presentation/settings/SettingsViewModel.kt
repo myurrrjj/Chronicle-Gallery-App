@@ -67,7 +67,6 @@ class SettingsViewModel @Inject constructor(
             }
 
             is SettingsEvent.ChangeFaceIndexingOptions -> {
-
                 viewModelScope.launch {
                     workOrchestrator.updateFaceIndexingOptions(event.options)
                 }
@@ -125,11 +124,12 @@ class SettingsViewModel @Inject constructor(
                 }
             }
 
-            is SettingsEvent.ChangeSemanticSchedule -> {
+            is SettingsEvent.ToggleBoostCpuWhileCharging -> {
                 viewModelScope.launch {
-                    settingsRepository.setSemanticIndexingSchedule(event.schedule)
+                    settingsRepository.setBoostCpuWhileCharging(event.isEnabled)
                 }
             }
+
 
             SettingsEvent.CancelModelDownload -> {
                 workOrchestrator.cancelModelDownload()

@@ -96,6 +96,7 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
         )
     }
 
+
     override suspend fun updateAutoPlayVideos(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKey.AUTO_PLAY_VIDEOS] = enabled
@@ -152,5 +153,11 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             preferences[PreferencesKey.SEMANTIC_INDEXING_SCHEDULE] = schedule.name
         }
     }
+    override suspend fun setBoostCpuWhileCharging(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.BOOST_CPU_WHILE_CHARGING] = enabled
+        }
+    }
+
 
 }
