@@ -491,7 +491,7 @@ class GalleryWorkOrchestrator @Inject constructor(
         const val LANE_INDEX_PERIODIC = "chronicle_index_periodic"
         const val LANE_INDEX_BOOST = "chronicle_index_boost"
         const val LANE_MODEL_DOWNLOAD = "chronicle_model_download"
-        const val PERIODIC_INDEX_INTERVAL_HOURS = 3L
+        const val PERIODIC_INDEX_INTERVAL_HOURS = 2L
         const val PERIODIC_INDEX_FLEX_HOURS = 1L
         val PERIODIC_INDEX_INITIAL_DELAY_MINUTES = 15..45
         val ALL_PIPELINES = setOf(IndexingPipeline.PEOPLE, IndexingPipeline.SMART_SEARCH)

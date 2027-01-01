@@ -4,7 +4,6 @@ enum class MlCpuMode {
     QUIET_DEFAULT, CHARGING_BOOST, SUPER_BOOST
 }
 
-
 data class MlCpuProfile(
     val mode: MlCpuMode,
     val maxThreads: Int,
@@ -21,7 +20,7 @@ data class MlCpuProfile(
             maxThreads = 2,
             interItemDelayMs = 500L,
             videoFrameDelayMs = 250L,
-            maxSliceDurationMs = 180_000L,
+            maxSliceDurationMs = 300_000L,
             batchSize = 5,
             useGpu = false
         )
@@ -31,7 +30,7 @@ data class MlCpuProfile(
             maxThreads = maxCores.coerceAtMost(4),
             interItemDelayMs = 40L,
             videoFrameDelayMs = 30L,
-            maxSliceDurationMs = 300_000L,
+            maxSliceDurationMs = 600_000L,
             batchSize = 10,
             useGpu = false
         )

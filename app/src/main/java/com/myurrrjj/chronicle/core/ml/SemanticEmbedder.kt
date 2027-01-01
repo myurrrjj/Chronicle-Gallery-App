@@ -131,10 +131,10 @@ class SemanticEmbedder @Inject constructor(
     private fun tryCreateEngine(
         modelPath: String, cacheDir: String, threads: Int, useGpu: Boolean
     ): EmbeddingEngine? {
-        if (useGpu) {
-            createEngine(modelPath, cacheDir, Backend.GPU(), Backend.GPU())?.let { return it }
-            Log.w(TAG, "GPU backend unavailable, falling back to CPU")
-        }
+//        if (useGpu) {
+//            createEngine(modelPath, cacheDir, Backend.GPU(), Backend.GPU())?.let { return it }
+//            Log.w(TAG, "GPU backend unavailable, falling back to CPU")
+//        }
         return createEngine(
             modelPath = modelPath,
             cacheDir = cacheDir,
