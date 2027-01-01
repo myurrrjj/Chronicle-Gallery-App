@@ -383,8 +383,6 @@ private fun SettingsToggleCard(item: SettingItem.Toggle) {
 
 @Composable
 private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>) {
-
-
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,

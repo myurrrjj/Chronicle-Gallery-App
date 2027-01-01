@@ -3,11 +3,13 @@ package com.myurrrjj.chronicle.core.work.runner
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.util.Log
 import com.myurrrjj.chronicle.core.ml.FaceClusterer
 import com.myurrrjj.chronicle.core.ml.FaceCropper
 import com.myurrrjj.chronicle.core.ml.FaceEmbedder
 import com.myurrrjj.chronicle.core.ml.MlCpuController
+import com.myurrrjj.chronicle.core.ml.MlCpuProfile
 import com.myurrrjj.chronicle.core.ml.MlKitFaceDetector
 import com.myurrrjj.chronicle.core.ml.VideoKeyframeExtractor
 import com.myurrrjj.chronicle.core.util.BitmapLoader
@@ -86,12 +88,15 @@ class FaceIndexingRunner @Inject constructor(
             }
 
             val cropDir = File(context.filesDir, CROP_DIR).apply { mkdirs() }
+            val profile = mlCpuController.currentProfile()
+            val sliceStartMs = SystemClock.elapsedRealtime()
             var pausedOut = false
             var gatePaused = false
+            var sliceExpired = false
 
-            for (chunk in pendingMedia.chunked(BATCH_SIZE)) {
+
+            for (chunk in pendingMedia.chunked(profile.batchSize)) {
                 currentCoroutineContext().ensureActive()
-
                 if (gate.shouldPauseBackgroundWork()) {
                     gatePaused = true
                     break
@@ -107,13 +112,37 @@ class FaceIndexingRunner @Inject constructor(
 
                 val batchEmbeddings = mutableListOf<Pair<FaceEmbeddingEntity, Bitmap>>()
                 val ledger = mutableListOf<MediaProcessingStatusEntity>()
+                val batchMediaIds = mutableListOf<Long>()
 
                 for (media in chunk) {
                     currentCoroutineContext().ensureActive()
+                    if (isSliceExpired(sliceStartMs, profile)) {
+                        sliceExpired = true
+                        break
 
-                    val facesForMedia = processSingleMedia(media)
+                    }
+                    if (gate.shouldPauseBackgroundWork()) {
+                        gatePaused = true
+                        break
+                    }
+                    if (isPauseRequested()) {
+                        pausedOut = true
+                        break
+                    }
+
+
+                    val facesForMedia = processSingleMedia(media, profile, sliceStartMs)
+                    if (facesForMedia == null) {
+                        when {
+                            isSliceExpired(sliceStartMs, profile) -> sliceExpired = true
+                            isPauseRequested() -> pausedOut = true
+                            else -> gatePaused = true
+                        }
+                        break
+                    }
+
+                    batchMediaIds.add(media.id)
                     batchEmbeddings.addAll(facesForMedia)
-
                     ledger.add(
                         MediaProcessingStatusEntity(
                             mediaId = media.id, facesFound = facesForMedia.size
@@ -130,20 +159,18 @@ class FaceIndexingRunner @Inject constructor(
                     )
                 }
 
-                mlCpuController.runOnMlThread {
-                    batchEmbeddings.forEach { (entity, bitmap) ->
-                        writeCrop(cropDir, entity.mediaId, entity.faceIndex, bitmap)
-                    }
+                mlCpuController.paceAfterItem(profile)
+
+
+                batchMediaIds.forEach { mediaId ->
+                    val faceCount = batchEmbeddings.count { it.first.mediaId == mediaId }
+                    pruneExtraCrops(cropDir, mediaId, faceCount)
                 }
 
-                chunk.forEach { media ->
-                    val faceCount = batchEmbeddings.count { it.first.mediaId == media.id }
-                    pruneExtraCrops(cropDir, media.id, faceCount)
-                }
 
                 val savedEntities = try {
                     val insertedIds = faceDao.commitProcessedBatch(
-                        mediaIds = chunk.map { it.id },
+                        mediaIds = batchMediaIds,
                         embeddings = batchEmbeddings.map { it.first },
                         statuses = ledger
                     )
@@ -182,10 +209,17 @@ class FaceIndexingRunner @Inject constructor(
 
             if (pausedOut) {
                 registry.confirmFacePaused(processedCount, totalLibrary)
-            } else {
-                registry.completeFace(totalLibrary)
+                return RunnerOutcome.SUCCESS
             }
+            if (sliceExpired) {
+                registry.confirmFacePaused(
+                    processedCount, totalLibrary, "Will continue in next quiet run"
+                )
+                return RunnerOutcome.SUCCESS
+            }
+            registry.completeFace(totalLibrary)
             return RunnerOutcome.SUCCESS
+
 
         } catch (e: CancellationException) {
             Log.i(TAG, "Face runner cancelled")
@@ -239,10 +273,9 @@ class FaceIndexingRunner @Inject constructor(
     }
 
     private suspend fun processSingleMedia(
-        media: MediaAsset
-    ): List<Pair<FaceEmbeddingEntity, Bitmap>> {
-        if (media.isVideo) return processVideo(media)
-
+        media: MediaAsset, profile: MlCpuProfile, sliceStartMs: Long
+    ): List<Pair<FaceEmbeddingEntity, Bitmap>>? {
+        if (media.isVideo) return processVideo(media, profile, sliceStartMs)
         val bitmap = mlCpuController.runOnMlThread {
             BitmapLoader.loadBitmapBlocking(
                 contentResolver = contentResolver, uriString = media.uriString, maxDimension = 1600
@@ -296,17 +329,28 @@ class FaceIndexingRunner @Inject constructor(
     }
 
     private suspend fun processVideo(
-        media: MediaAsset
-    ): List<Pair<FaceEmbeddingEntity, Bitmap>> {
+        media: MediaAsset, profile: MlCpuProfile, sliceStartMs: Long
+    ): List<Pair<FaceEmbeddingEntity, Bitmap>>? {
         val results = mutableListOf<Pair<FaceEmbeddingEntity, Bitmap>>()
         val accepted = mutableListOf<FloatArray>()
         var nextIndex = 0
+        var interrupted = false
+
 
         try {
             videoKeyframeExtractor.forEachKeyframe(
                 uriString = media.uriString, maxEdgePx = VIDEO_FRAME_MAX_EDGE_PX
             ) { timestampMs, bitmap ->
                 if (results.size >= MAX_FACES_PER_VIDEO) return@forEachKeyframe false
+                if (isSliceExpired(
+                        sliceStartMs,
+                        profile
+                    ) || gate.shouldPauseBackgroundWork() || isPauseRequested()
+                ) {
+                    interrupted = true
+                    return@forEachKeyframe false
+                }
+
                 val faces = faceDetector.detectFaces(bitmap)
 
                 for (face in faces) {
@@ -352,6 +396,7 @@ class FaceIndexingRunner @Inject constructor(
                         Log.e(TAG, "Error processing face in video ${media.id}", e)
                     }
                 }
+                mlCpuController.paceAfterVideoFrame(profile)
                 results.size < MAX_FACES_PER_VIDEO
             }
         } catch (e: CancellationException) {
@@ -359,8 +404,16 @@ class FaceIndexingRunner @Inject constructor(
             throw e
         }
 
+        if (interrupted) {
+            results.forEach { it.second.recycle() }
+            return null
+        }
         return results
     }
+
+    private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
+        profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
+
 
     private suspend fun embedFace(croppedFace: Bitmap): FloatArray? {
         val preProcessed = FaceCropper.preprocessForEmbedding(croppedFace)
