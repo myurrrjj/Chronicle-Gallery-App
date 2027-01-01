@@ -23,7 +23,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.yield
 import java.io.File
 import java.io.FileOutputStream
@@ -58,9 +57,16 @@ class FaceIndexingRunner @Inject constructor(
             }
 
             faceClusterer.reclusterOrphans()
-
             val allMedia = mediaRepository.getAllMedia().first()
-            val alreadyProcessedIds = faceDao.getProcessedMediaIds().toSet()
+            val alreadyProcessedIds = faceDao.getProcessedMediaIds().toMutableSet()
+            val settings = settingsRepository.settings.first()
+            if (settings.faceVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION) {
+                val videoIds =
+                    allMedia.filter { it.isVideo && it.id in alreadyProcessedIds }.map { it.id }
+                videoIds.chunked(500).forEach { faceDao.deleteStatusesForMediaIds(it) }
+                alreadyProcessedIds.removeAll(videoIds.toSet())
+                settingsRepository.setFaceVideoKeyframeVersion(VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
+            }
             val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
 
             val totalLibrary = allMedia.size
@@ -289,60 +295,59 @@ class FaceIndexingRunner @Inject constructor(
         var nextIndex = 0
 
         try {
-            videoKeyframeExtractor.extractKeyframes(
-                media.uriString,
-                maxEdgePx = VIDEO_FRAME_MAX_EDGE_PX
-            ).takeWhile { results.size < MAX_FACES_PER_VIDEO }
-                .collect { (timestampMs, bitmap) ->
-                    val faces = faceDetector.detectFaces(bitmap)
+            videoKeyframeExtractor.forEachKeyframe(
+                uriString = media.uriString, maxEdgePx = VIDEO_FRAME_MAX_EDGE_PX
+            ) { timestampMs, bitmap ->
+                if (results.size >= MAX_FACES_PER_VIDEO) return@forEachKeyframe false
+                val faces = faceDetector.detectFaces(bitmap)
 
-                    for (face in faces) {
-                        currentCoroutineContext().ensureActive()
-                        if (results.size >= MAX_FACES_PER_VIDEO) break
+                for (face in faces) {
+                    currentCoroutineContext().ensureActive()
+                    if (results.size >= MAX_FACES_PER_VIDEO) break
 
-                        val croppedFace =
-                            FaceCropper.cropFace(bitmap, face, margin = 0.2f) ?: continue
+                    val croppedFace = FaceCropper.cropFace(bitmap, face, margin = 0.2f) ?: continue
 
-                        try {
-                            val embeddingArray = embedFace(croppedFace)
+                    try {
+                        val embeddingArray = embedFace(croppedFace)
 
-                            if (embeddingArray == null) {
-                                croppedFace.recycle()
-                                continue
-                            }
-
-                            if (accepted.any { isSameFace(it, embeddingArray) }) {
-                                croppedFace.recycle()
-                                continue
-                            }
-
-                            accepted.add(embeddingArray)
-
-                            val boundingBox = face.boundingBox
-
-                            results.add(
-                                FaceEmbeddingEntity(
-                                    mediaId = media.id,
-                                    faceIndex = nextIndex,
-                                    embedding = embeddingArray,
-                                    boundsLeft = boundingBox.left.toFloat(),
-                                    boundsTop = boundingBox.top.toFloat(),
-                                    boundsRight = boundingBox.right.toFloat(),
-                                    boundsBottom = boundingBox.bottom.toFloat(),
-                                    processedAt = System.currentTimeMillis(),
-                                    timestampMs = timestampMs
-                                ) to croppedFace
-                            )
-                            nextIndex++
-                        } catch (e: Exception) {
+                        if (embeddingArray == null) {
                             croppedFace.recycle()
-
-                            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
-
-                            Log.e(TAG, "Error processing face in video ${media.id}", e)
+                            continue
                         }
+
+                        if (accepted.any { isSameFace(it, embeddingArray) }) {
+                            croppedFace.recycle()
+                            continue
+                        }
+
+                        accepted.add(embeddingArray)
+
+                        val boundingBox = face.boundingBox
+
+                        results.add(
+                            FaceEmbeddingEntity(
+                                mediaId = media.id,
+                                faceIndex = nextIndex,
+                                embedding = embeddingArray,
+                                boundsLeft = boundingBox.left.toFloat(),
+                                boundsTop = boundingBox.top.toFloat(),
+                                boundsRight = boundingBox.right.toFloat(),
+                                boundsBottom = boundingBox.bottom.toFloat(),
+                                processedAt = System.currentTimeMillis(),
+                                timestampMs = timestampMs
+                            ) to croppedFace
+                        )
+                        nextIndex++
+                    } catch (e: Exception) {
+                        croppedFace.recycle()
+
+                        if (e is kotlin.coroutines.cancellation.CancellationException) throw e
+
+                        Log.e(TAG, "Error processing face in video ${media.id}", e)
                     }
                 }
+                results.size < MAX_FACES_PER_VIDEO
+            }
         } catch (e: CancellationException) {
             results.forEach { it.second.recycle() }
             throw e

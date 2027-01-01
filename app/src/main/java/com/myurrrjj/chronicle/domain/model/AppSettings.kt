@@ -13,6 +13,8 @@ data class AppSettings(
     val semanticIndexingSchedule: FaceIndexingSchedule = FaceIndexingSchedule.WHILE_CHARGING,
     val boostCpuWhileCharging: Boolean = false,
     val semanticStartPending: Boolean = false,
-    val semanticGeneration: Long = 0L
-
+    val semanticGeneration: Long = 0L,
+    val faceVideoKeyframeVersion: Int = 1,
+    val semanticVideoKeyframeVersion: Int = 1,
+    val semanticAutoRunLog: String = ""
 )

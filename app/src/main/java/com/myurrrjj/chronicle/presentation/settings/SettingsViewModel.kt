@@ -169,16 +169,16 @@ class SettingsViewModel @Inject constructor(
     private fun observeSettings() {
         viewModelScope.launch {
             settingsRepository.settings.onStart {
-                    setState { copy(isLoading = true) }
+                setState { copy(isLoading = true) }
             }.catch {
-                    setState { copy(isLoading = false) }
+                setState { copy(isLoading = false) }
             }.collect { newSettings ->
-                    setState {
-                        copy(
-                            isLoading = false, appSettings = newSettings
-                        )
-                    }
+                setState {
+                    copy(
+                        isLoading = false, appSettings = newSettings
+                    )
                 }
+            }
         }
     }
 

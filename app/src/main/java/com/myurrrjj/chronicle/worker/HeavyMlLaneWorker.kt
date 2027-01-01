@@ -15,10 +15,14 @@ import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.core.work.runner.FaceIndexingRunner
 import com.myurrrjj.chronicle.core.work.runner.RunnerOutcome
 import com.myurrrjj.chronicle.core.work.runner.SemanticIndexingRunner
+import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @HiltWorker
 class HeavyMlLaneWorker @AssistedInject constructor(
@@ -26,7 +30,8 @@ class HeavyMlLaneWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val gate: MlExecutionGate,
     private val faceIndexingRunner: FaceIndexingRunner,
-    private val semanticIndexingRunner: SemanticIndexingRunner
+    private val semanticIndexingRunner: SemanticIndexingRunner,
+    private val settingsRepository: SettingsRepository
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
@@ -35,6 +40,7 @@ class HeavyMlLaneWorker @AssistedInject constructor(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val runFaces = inputData.getBoolean(KEY_RUN_FACES, false)
         val runSemantic = inputData.getBoolean(KEY_RUN_SEMANTIC, false)
+        val triggerSource = inputData.getString(KEY_TRIGGER_SOURCE) ?: "Manual"
 
         if (!runFaces && !runSemantic) {
             return@withContext Result.success()
@@ -50,22 +56,21 @@ class HeavyMlLaneWorker @AssistedInject constructor(
                 outcomes.add(
                     faceIndexingRunner.run(
                         runAttemptCount = runAttemptCount,
-                        onProgressNotification = { text, processed, total ->
-                            setForeground(createForegroundInfo(text, processed, total))
-                        }
+                        onProgressNotification = { _, _, _ -> }
                     )
                 )
             }
 
             if (runSemantic) {
-                outcomes.add(
-                    semanticIndexingRunner.run(
-                        runAttemptCount = runAttemptCount,
-                        onProgressNotification = { text, processed, total ->
-                            setForeground(createForegroundInfo(text, processed, total))
-                        }
-                    )
+                val outcome = semanticIndexingRunner.run(
+                    runAttemptCount = runAttemptCount,
+                    onProgressNotification = { _, _, _ -> }
                 )
+                outcomes.add(outcome)
+                if (triggerSource != "Manual") {
+                    val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
+                    settingsRepository.appendSemanticAutoRunLog("$stamp | $triggerSource | ${outcome.name}")
+                }
             }
 
             when {
@@ -109,6 +114,7 @@ class HeavyMlLaneWorker @AssistedInject constructor(
     companion object {
         const val KEY_RUN_FACES = "run_faces"
         const val KEY_RUN_SEMANTIC = "run_semantic"
+        const val KEY_TRIGGER_SOURCE = "trigger_source"
         private const val CHANNEL_ID = "heavy_ml_channel"
         private const val NOTIFICATION_ID = 1001
     }

@@ -2,8 +2,10 @@ package com.myurrrjj.chronicle.core.work.runner
 
 import android.content.ContentResolver
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.myurrrjj.chronicle.core.ml.MlCpuController
+import com.myurrrjj.chronicle.core.ml.MlCpuProfile
 import com.myurrrjj.chronicle.core.ml.SemanticEmbedder
 import com.myurrrjj.chronicle.core.ml.SemanticModelConfig
 import com.myurrrjj.chronicle.core.ml.SemanticVectorCodec
@@ -65,10 +67,19 @@ class SemanticIndexingRunner @Inject constructor(
 
             val allMedia = mediaRepository.getAllMedia().first()
             val alreadyProcessedIds =
-                semanticDao.getProcessedMediaIds(SemanticModelConfig.MODEL_VERSION).toSet()
+                semanticDao.getProcessedMediaIds(SemanticModelConfig.MODEL_VERSION).toMutableSet()
+            val settings = settingsRepository.settings.first()
+            if (settings.semanticVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION) {
+                val videoIds =
+                    allMedia.filter { it.isVideo && it.id in alreadyProcessedIds }.map { it.id }
+                videoIds.chunked(500).forEach { semanticDao.deleteStatusesForMediaIds(it) }
+                alreadyProcessedIds.removeAll(videoIds.toSet())
+                settingsRepository.setSemanticVideoKeyframeVersion(VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
+            }
             val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
             val profile = mlCpuController.currentProfile()
-            val startGeneration = settingsRepository.settings.first().semanticGeneration
+            val sliceStartMs = SystemClock.elapsedRealtime()
+            val startGeneration = settings.semanticGeneration
             val totalLibrary = allMedia.size
 
             var processedCount = totalLibrary - pendingMedia.size
@@ -80,11 +91,15 @@ class SemanticIndexingRunner @Inject constructor(
 
             var pausedOut = false
             var gatePaused = false
+            var sliceExpired = false
             for (chunk in pendingMedia.chunked(profile.batchSize)) {
                 currentCoroutineContext().ensureActive()
                 if (isStale(startGeneration)) return RunnerOutcome.SUCCESS
+                if (isSliceExpired(sliceStartMs, profile)) {
+                    sliceExpired = true
+                    break
+                }
                 if (isPauseRequested()) {
-
                     yield()
                     if (isPauseRequested()) {
                         pausedOut = true
@@ -96,19 +111,45 @@ class SemanticIndexingRunner @Inject constructor(
                 val batchMediaIds = mutableListOf<Long>()
                 for (media in chunk) {
                     currentCoroutineContext().ensureActive()
-
+                    if (isSliceExpired(sliceStartMs, profile)) {
+                        sliceExpired = true
+                        break
+                    }
                     if (gate.shouldPauseBackgroundWork()) {
                         gatePaused = true
                         break
                     }
-                    val result = processSingleMedia(media) ?: continue
-                    batchMediaIds.add(media.id)
-                    embeddings.addAll(result.embeddings)
-                    statuses.add(result.status)
-                    processedCount++
-                    registry.reportSemantic(
-                        processed = processedCount, total = totalLibrary, currentItem = media.name
-                    )
+                    if (isPauseRequested()) {
+                        pausedOut = true
+                        break
+                    }
+                    val result = processSingleMedia(media, profile, sliceStartMs)
+                    if (result != null) {
+                        batchMediaIds.add(media.id)
+                        embeddings.addAll(result.embeddings)
+                        statuses.add(result.status)
+                        processedCount++
+                        registry.reportSemantic(
+                            processed = processedCount,
+                            total = totalLibrary,
+                            currentItem = media.name
+                        )
+                    }
+                    if (isSliceExpired(sliceStartMs, profile)) {
+                        sliceExpired = true
+                        break
+                    }
+                    if (gate.shouldPauseBackgroundWork()) {
+                        gatePaused = true
+                        break
+                    }
+                    if (isPauseRequested()) {
+                        pausedOut = true
+                        break
+                    }
+                    if (result != null) {
+                        mlCpuController.paceAfterItem(profile)
+                    }
                 }
                 if (batchMediaIds.isNotEmpty()) {
                     if (isStale(startGeneration)) return RunnerOutcome.SUCCESS
@@ -121,7 +162,7 @@ class SemanticIndexingRunner @Inject constructor(
                 onProgressNotification(
                     "Indexed $processedCount of $totalLibrary items", processedCount, totalLibrary
                 )
-                if (gatePaused) break
+                if (gatePaused || pausedOut || sliceExpired) break
             }
             if (gatePaused) {
                 registry.confirmSemanticPaused(
@@ -131,6 +172,12 @@ class SemanticIndexingRunner @Inject constructor(
             }
             if (pausedOut) {
                 registry.confirmSemanticPaused(processedCount, totalLibrary)
+                return RunnerOutcome.SUCCESS
+            }
+            if (sliceExpired) {
+                registry.confirmSemanticPaused(
+                    processedCount, totalLibrary, "Will continue in next quiet run"
+                )
                 return RunnerOutcome.SUCCESS
             }
             if (processedCount >= totalLibrary) {
@@ -164,12 +211,23 @@ class SemanticIndexingRunner @Inject constructor(
         }
     }
 
-    private suspend fun processSingleMedia(media: MediaAsset): SemanticItemResult? {
+    private suspend fun processSingleMedia(
+        media: MediaAsset, profile: MlCpuProfile, sliceStartMs: Long
+    ): SemanticItemResult? {
         if (media.isVideo) {
             val embeddings = mutableListOf<SemanticEmbeddingEntity>()
-            videoKeyframeExtractor.extractKeyframes(media.uriString)
-                .collect { (timestampMs, bitmap) ->
-                    val vector = semanticEmbedder.embedBitmap(bitmap) ?: return@collect
+            var interrupted = false
+            videoKeyframeExtractor.forEachKeyframe(media.uriString) { timestampMs, bitmap ->
+                currentCoroutineContext().ensureActive()
+                if (isSliceExpired(
+                        sliceStartMs, profile
+                    ) || gate.shouldPauseBackgroundWork() || isPauseRequested()
+                ) {
+                    interrupted = true
+                    return@forEachKeyframe false
+                }
+                val vector = semanticEmbedder.embedBitmap(bitmap)
+                if (vector != null) {
                     embeddings.add(
                         SemanticEmbeddingEntity(
                             mediaId = media.id,
@@ -180,7 +238,10 @@ class SemanticIndexingRunner @Inject constructor(
                         )
                     )
                 }
-            if (embeddings.isEmpty()) return null
+                mlCpuController.paceAfterVideoFrame(profile)
+                true
+            }
+            if (interrupted || embeddings.isEmpty()) return null
             return SemanticItemResult(
                 embeddings = embeddings, status = SemanticProcessingStatusEntity(
                     mediaId = media.id,
@@ -226,6 +287,8 @@ class SemanticIndexingRunner @Inject constructor(
     private suspend fun isStale(startGeneration: Long): Boolean =
         settingsRepository.settings.first().semanticGeneration != startGeneration
 
+    private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
+        profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
 
     private companion object {
         const val TAG = "SemanticIndexingRunner"

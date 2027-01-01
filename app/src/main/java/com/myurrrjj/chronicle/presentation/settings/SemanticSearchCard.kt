@@ -51,6 +51,7 @@ fun SemanticSearchCard(
     indexing: SemanticIndexingProgress,
     wifiOnly: Boolean,
     boostWhileCharging: Boolean,
+    autoRunLog: String,
     onToggle: (Boolean) -> Unit,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -239,6 +240,21 @@ fun SemanticSearchCard(
                 Spacer(modifier = Modifier.width(16.dp))
                 Switch(checked = boostWhileCharging, onCheckedChange = onBoostChange)
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = "Recent automatic runs",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = autoRunLog.ifBlank { "No automatic runs recorded yet." },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 

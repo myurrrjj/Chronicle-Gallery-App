@@ -6,5 +6,5 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
 
-    app:surface_type="texture_view"
-    app:resize_mode="fit" />
+    app:resize_mode="fit"
+    app:surface_type="texture_view" />

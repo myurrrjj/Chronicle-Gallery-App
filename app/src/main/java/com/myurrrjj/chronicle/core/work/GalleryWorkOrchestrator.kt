@@ -15,6 +15,7 @@ import androidx.work.WorkQuery
 import androidx.work.workDataOf
 import com.myurrrjj.chronicle.core.ml.SemanticEmbedder
 import com.myurrrjj.chronicle.core.ml.SemanticModelConfig
+import com.myurrrjj.chronicle.core.ml.VideoKeyframeExtractor
 import com.myurrrjj.chronicle.core.search.SemanticVectorStore
 import com.myurrrjj.chronicle.data.local.dao.SemanticDao
 import com.myurrrjj.chronicle.domain.model.FaceIndexingOptions
@@ -275,17 +276,21 @@ class GalleryWorkOrchestrator @Inject constructor(
     }
 
 
-    suspend fun reconcileInAppTickle() {
+    suspend fun reconcileInAppTrickle() {
         ensurePeriodicMlSlices()
         val settings = settingsRepository.settings.first()
         val facesAuto = settings.faceIndexingOptions.schedule != FaceIndexingSchedule.MANUAL_ONLY
-        if (facesAuto && !settings.faceIndexingPaused && faceProgress.first().pending > 0) {
+        val faceVideoUpgrade =
+            settings.faceVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION
+        if (facesAuto && !settings.faceIndexingPaused && (faceProgress.first().pending > 0 || faceVideoUpgrade)) {
             enqueueFaceSlice(settings.faceIndexingOptions)
         }
         val semanticReady =
             settings.semanticSearchEnabled && SemanticModelConfig.isModelDownloaded(context)
-        if (semanticReady && !settings.semanticIndexingPaused && semanticProgress.first().pending > 0) {
-            enqueueSemanticSlice()
+        val semanticVideoUpgrade =
+            settings.semanticVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION
+        if (semanticReady && !settings.semanticIndexingPaused && (semanticProgress.first().pending > 0 || semanticVideoUpgrade)) {
+            enqueueSemanticSlice(triggerSource = "Auto")
         }
     }
 
@@ -403,11 +408,15 @@ class GalleryWorkOrchestrator @Inject constructor(
     }
 
     private fun heavyMlRequest(
-        runFaces: Boolean, runSemantic: Boolean, constraints: Constraints
+        runFaces: Boolean,
+        runSemantic: Boolean,
+        constraints: Constraints,
+        triggerSource: String = "Manual"
     ): OneTimeWorkRequest = OneTimeWorkRequestBuilder<HeavyMlLaneWorker>().setInputData(
         workDataOf(
             HeavyMlLaneWorker.KEY_RUN_FACES to runFaces,
-            HeavyMlLaneWorker.KEY_RUN_SEMANTIC to runSemantic
+            HeavyMlLaneWorker.KEY_RUN_SEMANTIC to runSemantic,
+            HeavyMlLaneWorker.KEY_TRIGGER_SOURCE to triggerSource
         )
     ).setConstraints(constraints).build()
 
@@ -439,7 +448,10 @@ class GalleryWorkOrchestrator @Inject constructor(
         workManager.enqueueUniqueWork(LANE_ML_FACES, ExistingWorkPolicy.REPLACE, request)
     }
 
-    private suspend fun enqueueSemanticSlice(reportBusy: Boolean = false) {
+    private suspend fun enqueueSemanticSlice(
+        reportBusy: Boolean = false,
+        triggerSource: String = "Manual"
+    ) {
         if (hasRunningHeavyMlWork()) {
             if (reportBusy) {
                 registry.setSemanticStatus(
@@ -451,7 +463,10 @@ class GalleryWorkOrchestrator @Inject constructor(
         }
 
         val request = heavyMlRequest(
-            runFaces = false, runSemantic = true, constraints = mlConstraints()
+            runFaces = false,
+            runSemantic = true,
+            constraints = mlConstraints(),
+            triggerSource = triggerSource
         )
 
         workManager.enqueueUniqueWork(
@@ -498,7 +513,8 @@ class GalleryWorkOrchestrator @Inject constructor(
         ).setInputData(
             workDataOf(
                 HeavyMlLaneWorker.KEY_RUN_FACES to runFaces,
-                HeavyMlLaneWorker.KEY_RUN_SEMANTIC to runSemantic
+                HeavyMlLaneWorker.KEY_RUN_SEMANTIC to runSemantic,
+                HeavyMlLaneWorker.KEY_TRIGGER_SOURCE to "Periodic"
             )
         ).setConstraints(constraints).build()
 

@@ -25,4 +25,7 @@ interface SettingsRepository {
     suspend fun consumeSemanticStartPending(): Boolean
     suspend fun bumpSemanticGeneration()
 
+    suspend fun setFaceVideoKeyframeVersion(version: Int)
+    suspend fun setSemanticVideoKeyframeVersion(version: Int)
+    suspend fun appendSemanticAutoRunLog(entry: String)
 }

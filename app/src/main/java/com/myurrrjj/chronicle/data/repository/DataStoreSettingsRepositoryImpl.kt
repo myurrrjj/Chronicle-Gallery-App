@@ -40,7 +40,9 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
         val BOOST_CPU_WHILE_CHARGING = booleanPreferencesKey("boost_cpu_while_charging")
         val SEMANTIC_START_PENDING = booleanPreferencesKey("semantic_start_pending")
         val SEMANTIC_GENERATION = longPreferencesKey("semantic_generation")
-
+        val FACE_VIDEO_KEYFRAME_VERSION = intPreferencesKey("face_video_keyframe_version")
+        val SEMANTIC_VIDEO_KEYFRAME_VERSION = intPreferencesKey("semantic_video_keyframe_version")
+        val SEMANTIC_AUTO_RUN_LOG = stringPreferencesKey("semantic_auto_run_log")
     }
 
     override val settings: Flow<AppSettings> = dataStore.data.catch { exception ->
@@ -96,7 +98,11 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             semanticIndexingSchedule = semanticSchedule,
             boostCpuWhileCharging = preferences[PreferencesKey.BOOST_CPU_WHILE_CHARGING] ?: false,
             semanticStartPending = preferences[PreferencesKey.SEMANTIC_START_PENDING] ?: false,
-            semanticGeneration = preferences[PreferencesKey.SEMANTIC_GENERATION] ?: 0L
+            semanticGeneration = preferences[PreferencesKey.SEMANTIC_GENERATION] ?: 0L,
+            faceVideoKeyframeVersion = preferences[PreferencesKey.FACE_VIDEO_KEYFRAME_VERSION] ?: 1,
+            semanticVideoKeyframeVersion = preferences[PreferencesKey.SEMANTIC_VIDEO_KEYFRAME_VERSION]
+                ?: 1,
+            semanticAutoRunLog = preferences[PreferencesKey.SEMANTIC_AUTO_RUN_LOG] ?: ""
 
 
         )
@@ -159,6 +165,7 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             preferences[PreferencesKey.SEMANTIC_INDEXING_SCHEDULE] = schedule.name
         }
     }
+
     override suspend fun setBoostCpuWhileCharging(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKey.BOOST_CPU_WHILE_CHARGING] = enabled
@@ -187,5 +194,27 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun setFaceVideoKeyframeVersion(version: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.FACE_VIDEO_KEYFRAME_VERSION] = version
+        }
+    }
+
+    override suspend fun setSemanticVideoKeyframeVersion(version: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.SEMANTIC_VIDEO_KEYFRAME_VERSION] = version
+        }
+    }
+
+    override suspend fun appendSemanticAutoRunLog(entry: String) {
+        dataStore.edit { preferences ->
+            val current = preferences[PreferencesKey.SEMANTIC_AUTO_RUN_LOG]
+                ?.lines()
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+            preferences[PreferencesKey.SEMANTIC_AUTO_RUN_LOG] =
+                (listOf(entry) + current).take(10).joinToString("\n")
+        }
+    }
 
 }

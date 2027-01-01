@@ -66,6 +66,9 @@ interface FaceDao {
     @Query("DELETE FROM face_embeddings WHERE mediaId IN (:mediaIds)")
     suspend fun deleteEmbeddingsForMediaIds(mediaIds: List<Long>)
 
+    @Query("DELETE FROM media_processing_status WHERE mediaId IN (:mediaIds)")
+    suspend fun deleteStatusesForMediaIds(mediaIds: List<Long>)
+
     @Transaction
     suspend fun commitProcessedBatch(
         mediaIds: List<Long>,
@@ -290,8 +293,6 @@ interface FaceDao {
         """
     )
     suspend fun filterExclusiveMediaIds(
-        candidateMediaIds: List<Long>,
-        allowedClusterIds: List<Long>,
-        expectedClusterCount: Int
+        candidateMediaIds: List<Long>, allowedClusterIds: List<Long>, expectedClusterCount: Int
     ): List<Long>
 }

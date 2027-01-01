@@ -1,8 +1,10 @@
 package com.myurrrjj.chronicle.core.ml
 
+import android.content.ContentValues.TAG
 import android.content.Context
 import android.os.BatteryManager
 import android.os.Process
+import android.util.Log
 import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -19,6 +21,14 @@ class MlCpuController @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) {
     private val maxCores = Runtime.getRuntime().availableProcessors()
+
+    init {
+        Log.i(
+            TAG,
+            ">>> ML CPU CONTROLLER INIT: maxCores=$maxCores " +
+                    "(Runtime.getRuntime().availableProcessors()) <<<"
+        )
+    }
 
     private val backgroundExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread({

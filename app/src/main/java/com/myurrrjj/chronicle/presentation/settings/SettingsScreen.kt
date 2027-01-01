@@ -229,6 +229,7 @@ fun SettingsScreen(
                             indexing = state.semanticIndexing,
                             wifiOnly = state.appSettings.semanticDownloadWifiOnly,
                             boostWhileCharging = state.appSettings.boostCpuWhileCharging,
+                            autoRunLog = state.appSettings.semanticAutoRunLog,
                             onToggle = { viewModel.setEvent(SettingsEvent.ToggleSemanticSearch(it)) },
                             onDownload = { viewModel.setEvent(SettingsEvent.DownloadSemanticModel) },
                             onCancelDownload = { viewModel.setEvent(SettingsEvent.CancelModelDownload) },

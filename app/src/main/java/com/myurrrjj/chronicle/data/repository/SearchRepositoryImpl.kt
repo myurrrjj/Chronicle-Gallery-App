@@ -223,10 +223,10 @@ class SearchRepositoryImpl @Inject constructor(
         }
 
         return scores.entries.sortedByDescending { it.value }.map { entry ->
-                SearchResultItem(
-                    mediaId = entry.key,
-                    matchedTimestampMs = timestamps[entry.key]?.takeIf { it > 0L })
-            }
+            SearchResultItem(
+                mediaId = entry.key,
+                matchedTimestampMs = timestamps[entry.key]?.takeIf { it > 0L })
+        }
     }
 
     override fun observeIndexChanges(): Flow<Unit> {
