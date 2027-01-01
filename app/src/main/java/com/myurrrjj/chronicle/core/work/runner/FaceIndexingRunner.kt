@@ -7,6 +7,7 @@ import android.util.Log
 import com.myurrrjj.chronicle.core.ml.FaceClusterer
 import com.myurrrjj.chronicle.core.ml.FaceCropper
 import com.myurrrjj.chronicle.core.ml.FaceEmbedder
+import com.myurrrjj.chronicle.core.ml.MlCpuController
 import com.myurrrjj.chronicle.core.ml.MlKitFaceDetector
 import com.myurrrjj.chronicle.core.ml.VideoKeyframeExtractor
 import com.myurrrjj.chronicle.core.util.BitmapLoader
@@ -42,8 +43,10 @@ class FaceIndexingRunner @Inject constructor(
     private val videoKeyframeExtractor: VideoKeyframeExtractor,
     private val registry: BackgroundTaskRegistry,
     private val gate: MlExecutionGate,
-    private val contentResolver: ContentResolver
-) {
+    private val contentResolver: ContentResolver,
+    private val mlCpuController: MlCpuController,
+
+    ) {
     suspend fun run(
         runAttemptCount: Int,
         onProgressNotification: suspend (text: String, processed: Int, total: Int) -> Unit
@@ -127,8 +130,10 @@ class FaceIndexingRunner @Inject constructor(
                     )
                 }
 
-                batchEmbeddings.forEach { (entity, bitmap) ->
-                    writeCrop(cropDir, entity.mediaId, entity.faceIndex, bitmap)
+                mlCpuController.runOnMlThread {
+                    batchEmbeddings.forEach { (entity, bitmap) ->
+                        writeCrop(cropDir, entity.mediaId, entity.faceIndex, bitmap)
+                    }
                 }
 
                 chunk.forEach { media ->
@@ -238,9 +243,12 @@ class FaceIndexingRunner @Inject constructor(
     ): List<Pair<FaceEmbeddingEntity, Bitmap>> {
         if (media.isVideo) return processVideo(media)
 
-        val bitmap = BitmapLoader.loadBitmap(
-            contentResolver = contentResolver, uriString = media.uriString, maxDimension = 1600
-        ) ?: return emptyList()
+        val bitmap = mlCpuController.runOnMlThread {
+            BitmapLoader.loadBitmapBlocking(
+                contentResolver = contentResolver, uriString = media.uriString, maxDimension = 1600
+            )
+        } ?: return emptyList()
+
         return try {
             val faces = faceDetector.detectFaces(bitmap)
             val results = mutableListOf<Pair<FaceEmbeddingEntity, Bitmap>>()
@@ -340,9 +348,7 @@ class FaceIndexingRunner @Inject constructor(
                         nextIndex++
                     } catch (e: Exception) {
                         croppedFace.recycle()
-
                         if (e is kotlin.coroutines.cancellation.CancellationException) throw e
-
                         Log.e(TAG, "Error processing face in video ${media.id}", e)
                     }
                 }

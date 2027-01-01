@@ -26,7 +26,6 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
         val AUTO_PLAY_VIDEOS = booleanPreferencesKey("auto_play_videos")
         val VIDEO_SEEK_SECONDS = intPreferencesKey("video_seek_seconds")
         val DEFAULT_VIEW_MODE = stringPreferencesKey("default_view_mode")
-
         val FACE_INDEXING_PAUSED = booleanPreferencesKey("face_indexing_paused")
         val FACE_INDEXING_SCHEDULE = stringPreferencesKey("face_indexing_schedule")
         val FACE_INDEXING_PAUSE_LOW_BATTERY =

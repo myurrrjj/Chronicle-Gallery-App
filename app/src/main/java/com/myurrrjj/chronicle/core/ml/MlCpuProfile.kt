@@ -12,7 +12,7 @@ data class MlCpuProfile(
     val videoFrameDelayMs: Long,
     val maxSliceDurationMs: Long,
     val batchSize: Int,
-    val useGpu: Boolean = true
+    val useGpu: Boolean = false
 
 ) {
     companion object {

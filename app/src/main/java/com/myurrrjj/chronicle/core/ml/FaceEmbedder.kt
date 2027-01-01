@@ -14,10 +14,8 @@ import javax.inject.Singleton
 class FaceEmbedder @Inject constructor(
     @ApplicationContext private val context: Context, private val mlCpuController: MlCpuController
 ) {
-
     private var interpreter: Interpreter? = null
     private var interpreterThreads: Int? = null
-
     private val modelFileName = "sface_embedder_fp32.tflite"
     private val outputShape = intArrayOf(1, 128)
 
@@ -65,21 +63,15 @@ class FaceEmbedder @Inject constructor(
         preprocessedFace: Bitmap
     ): FloatArray? {
         val threads = mlCpuController.currentProfile().maxThreads
-
-        val currentInterpreter = ensureInterpreter(threads) ?: return null
-        val inputBuffer = bitmapToFloatBuffer(
-            preprocessedFace
-        )
-        val outputBuffer = Array(1) {
-            FloatArray(
-                outputShape[1]
-            )
+        return mlCpuController.runOnMlThread {
+            val currentInterpreter = ensureInterpreter(threads) ?: return@runOnMlThread null
+            val inputBuffer = bitmapToFloatBuffer(preprocessedFace)
+            val outputBuffer = Array(1) {
+                FloatArray(outputShape[1])
+            }
+            currentInterpreter.run(inputBuffer, outputBuffer)
+            outputBuffer[0]
         }
-        currentInterpreter.run(
-            inputBuffer, outputBuffer
-        )
-
-        return outputBuffer[0]
     }
 
     private fun bitmapToFloatBuffer(

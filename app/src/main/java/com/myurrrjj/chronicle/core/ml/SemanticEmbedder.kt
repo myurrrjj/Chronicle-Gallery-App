@@ -10,10 +10,8 @@ import com.google.ai.edge.litertlm.EmbeddingOptions
 import com.google.ai.edge.litertlm.InputData
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.inject.Inject
@@ -23,7 +21,6 @@ import javax.inject.Singleton
 class SemanticEmbedder @Inject constructor(
     @ApplicationContext private val context: Context, private val mlCpuController: MlCpuController
 ) {
-
     private val engineMutex = Mutex()
     private var engine: EmbeddingEngine? = null
     private var engineThreads: Int? = null
@@ -31,68 +28,74 @@ class SemanticEmbedder @Inject constructor(
 
     fun isModelReady(): Boolean = SemanticModelConfig.isModelDownloaded(context)
 
-    suspend fun embedText(query: String): FloatArray? = withContext(Dispatchers.IO) {
+    suspend fun embedText(query: String): FloatArray? {
         val cleaned = query.trim()
-        if (cleaned.isEmpty()) return@withContext null
-
+        if (cleaned.isEmpty()) return null
         val threads = mlCpuController.currentProfile().maxThreads
 
-        engineMutex.withLock {
-            val activeEngine = ensureInitializedLocked(threads) ?: return@withLock null
-            val prompt = SemanticModelConfig.QUERY_TASK_PREFIX + cleaned
-            try {
-                val raw = activeEngine.computeEmbedding(
-                    listOf(InputData.Text(prompt)), normalizedOptions
-                ).embedding
-                raw.takeIf { SemanticVectorCodec.isValid(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Text embedding failed", e)
-                null
-            } catch (e: LinkageError) {
-                Log.e(TAG, "Text embedding native library unavailable", e)
-                null
+        return engineMutex.withLock {
+            mlCpuController.runOnMlThread {
+                val activeEngine = ensureInitializedLocked(threads) ?: return@runOnMlThread null
+                val prompt = SemanticModelConfig.QUERY_TASK_PREFIX + cleaned
+                try {
+                    val raw = activeEngine.computeEmbedding(
+                        listOf(InputData.Text(prompt)), normalizedOptions
+                    ).embedding
+                    raw.takeIf { SemanticVectorCodec.isValid(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Text embedding failed", e)
+                    null
+                } catch (e: LinkageError) {
+                    Log.e(TAG, "Text embedding native library unavailable", e)
+                    null
+                }
             }
         }
     }
 
-    suspend fun embedBitmap(bitmap: Bitmap): FloatArray? = withContext(Dispatchers.IO) {
-        val jpegBytes = bitmapToJpegBytes(bitmap) ?: return@withContext null
-        embedImageBytes(jpegBytes)
+    suspend fun embedBitmap(bitmap: Bitmap): FloatArray? {
+        val jpegBytes = mlCpuController.runOnMlThread { bitmapToJpegBytes(bitmap) } ?: return null
+        return embedImageBytes(jpegBytes)
     }
 
-    suspend fun embedImageBytes(imageBytes: ByteArray): FloatArray? = withContext(Dispatchers.IO) {
-        if (imageBytes.isEmpty()) return@withContext null
+
+    suspend fun embedImageBytes(imageBytes: ByteArray): FloatArray? {
+        if (imageBytes.isEmpty()) return null
 
         val threads = mlCpuController.currentProfile().maxThreads
 
-        engineMutex.withLock {
-            val activeEngine = ensureInitializedLocked(threads) ?: return@withLock null
-            try {
-                val raw = activeEngine.computeEmbedding(
-                    listOf(InputData.Image(imageBytes)), normalizedOptions
-                ).embedding
-                raw.takeIf { SemanticVectorCodec.isValid(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Image embedding failed", e)
-                null
-            } catch (e: LinkageError) {
-                Log.e(TAG, "Image embedding native library unavailable", e)
-                null
+        return engineMutex.withLock {
+            mlCpuController.runOnMlThread {
+                val activeEngine = ensureInitializedLocked(threads) ?: return@runOnMlThread null
+                try {
+                    val raw = activeEngine.computeEmbedding(
+                        listOf(InputData.Image(imageBytes)), normalizedOptions
+                    ).embedding
+                    raw.takeIf { SemanticVectorCodec.isValid(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Image embedding failed", e)
+                    null
+                } catch (e: LinkageError) {
+                    Log.e(TAG, "Image embedding native library unavailable", e)
+                    null
+                }
             }
         }
     }
 
-    suspend fun close() = withContext(Dispatchers.IO) {
+    suspend fun close() {
         engineMutex.withLock {
-            val current = engine
-            engine = null
-            engineThreads = null
-            if (current != null) {
-                runCatching { current.close() }
+            mlCpuController.runOnMlThread {
+                val current = engine
+                engine = null
+                engineThreads = null
+                if (current != null) {
+                    runCatching { current.close() }
+                }
             }
         }
     }

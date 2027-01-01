@@ -41,7 +41,6 @@ class SemanticIndexingRunner @Inject constructor(
     private val gate: MlExecutionGate,
     private val mlCpuController: MlCpuController,
     private val contentResolver: ContentResolver
-
 ) {
 
     private data class SemanticItemResult(
@@ -251,11 +250,14 @@ class SemanticIndexingRunner @Inject constructor(
                 )
             )
         }
-        val bitmap = BitmapLoader.loadBitmap(
-            contentResolver = contentResolver,
-            uriString = media.uriString,
-            maxDimension = IMAGE_MAX_EDGE_PX
-        ) ?: return null
+        val bitmap = mlCpuController.runOnMlThread {
+            BitmapLoader.loadBitmapBlocking(
+                contentResolver = contentResolver,
+                uriString = media.uriString,
+                maxDimension = IMAGE_MAX_EDGE_PX
+            )
+        } ?: return null
+
 
         return try {
             val vector = semanticEmbedder.embedBitmap(bitmap) ?: return null

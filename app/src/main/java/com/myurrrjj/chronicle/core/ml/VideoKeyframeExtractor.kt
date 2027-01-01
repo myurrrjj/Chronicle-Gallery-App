@@ -58,40 +58,6 @@ class VideoKeyframeExtractor @Inject constructor(
         }
     }
 
-//    fun extractKeyframes(
-//        uriString: String, maxEdgePx: Int = MAX_EDGE_PX
-//    ): Flow<Pair<Long, Bitmap>> = flow {
-//        val retriever = MediaMetadataRetriever()
-//        var current: Bitmap? = null
-//
-//        try {
-//            retriever.setDataSource(context, uriString.toUri())
-//
-//            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-//                ?.toLongOrNull()?.takeIf { it > 0L } ?: return@flow
-//
-//            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-//                ?.toIntOrNull() ?: 0
-//            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-//                ?.toIntOrNull() ?: 0
-//
-//            for (timestampMs in keyframeTimestamps(durationMs)) {
-//                currentCoroutineContext().ensureActive()
-//                val frame = loadFrame(retriever, timestampMs, width, height, maxEdgePx) ?: continue
-//                current = frame
-//                emit(timestampMs to frame)
-//                current = null
-//                frame.recycle()
-//            }
-//        } catch (e: CancellationException) {
-//            throw e
-//        } catch (e: Exception) {
-//            Log.w(TAG, "Could not extract keyframes", e)
-//        } finally {
-//            current?.recycle()
-//            runCatching { retriever.release() }
-//        }
-//    }.flowOn(Dispatchers.IO)
 
     private fun keyframeTimestamps(durationMs: Long): List<Long> {
         val count =
