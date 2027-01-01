@@ -18,7 +18,6 @@ data class SettingsState(
     val modelDownload: ModelDownloadProgress = ModelDownloadProgress(),
     val semanticIndexing: SemanticIndexingProgress = SemanticIndexingProgress(),
     val showSemanticSheet: Boolean = false,
-    val pendingSemanticStart: Boolean = false
 ) : ViewState
 
 sealed class SettingsEvent : ViewEvent {

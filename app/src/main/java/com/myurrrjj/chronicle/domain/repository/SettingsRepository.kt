@@ -21,6 +21,8 @@ interface SettingsRepository {
     suspend fun setSemanticDownloadWifiOnly(wifiOnly: Boolean)
     suspend fun setSemanticIndexingSchedule(schedule: FaceIndexingSchedule)
     suspend fun setBoostCpuWhileCharging(enabled: Boolean)
-
+    suspend fun setSemanticStartPending(pending: Boolean)
+    suspend fun consumeSemanticStartPending(): Boolean
+    suspend fun bumpSemanticGeneration()
 
 }

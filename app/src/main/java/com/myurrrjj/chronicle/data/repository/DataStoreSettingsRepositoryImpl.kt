@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.myurrrjj.chronicle.domain.model.AppSettings
 import com.myurrrjj.chronicle.domain.model.FaceIndexingOptions
@@ -37,6 +38,8 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
         val SEMANTIC_DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("semantic_download_wifi_only")
         val SEMANTIC_INDEXING_SCHEDULE = stringPreferencesKey("semantic_indexing_schedule")
         val BOOST_CPU_WHILE_CHARGING = booleanPreferencesKey("boost_cpu_while_charging")
+        val SEMANTIC_START_PENDING = booleanPreferencesKey("semantic_start_pending")
+        val SEMANTIC_GENERATION = longPreferencesKey("semantic_generation")
 
     }
 
@@ -91,7 +94,10 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
             semanticDownloadWifiOnly = preferences[PreferencesKey.SEMANTIC_DOWNLOAD_WIFI_ONLY]
                 ?: true,
             semanticIndexingSchedule = semanticSchedule,
-            boostCpuWhileCharging = preferences[PreferencesKey.BOOST_CPU_WHILE_CHARGING] ?: false
+            boostCpuWhileCharging = preferences[PreferencesKey.BOOST_CPU_WHILE_CHARGING] ?: false,
+            semanticStartPending = preferences[PreferencesKey.SEMANTIC_START_PENDING] ?: false,
+            semanticGeneration = preferences[PreferencesKey.SEMANTIC_GENERATION] ?: 0L
+
 
         )
     }
@@ -156,6 +162,28 @@ class DataStoreSettingsRepositoryImpl @Inject constructor(
     override suspend fun setBoostCpuWhileCharging(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKey.BOOST_CPU_WHILE_CHARGING] = enabled
+        }
+    }
+
+    override suspend fun setSemanticStartPending(pending: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKey.SEMANTIC_START_PENDING] = pending
+        }
+    }
+
+    override suspend fun consumeSemanticStartPending(): Boolean {
+        var pending = false
+        dataStore.edit { preferences ->
+            pending = preferences[PreferencesKey.SEMANTIC_START_PENDING] ?: false
+            preferences[PreferencesKey.SEMANTIC_START_PENDING] = false
+        }
+        return pending
+    }
+
+    override suspend fun bumpSemanticGeneration() {
+        dataStore.edit { preferences ->
+            val current = preferences[PreferencesKey.SEMANTIC_GENERATION] ?: 0L
+            preferences[PreferencesKey.SEMANTIC_GENERATION] = current + 1L
         }
     }
 

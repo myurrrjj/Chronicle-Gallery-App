@@ -16,6 +16,7 @@ import androidx.work.WorkerParameters
 import com.myurrrjj.chronicle.R
 import com.myurrrjj.chronicle.core.ml.SemanticModelConfig
 import com.myurrrjj.chronicle.core.work.BackgroundTaskRegistry
+import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -30,12 +31,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
 
 @HiltWorker
 class ModelDownloadWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted params: WorkerParameters,
-    private val registry: BackgroundTaskRegistry
+    private val registry: BackgroundTaskRegistry,
+    private val orchestrator: GalleryWorkOrchestrator
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun getForegroundInfo(): ForegroundInfo = createForegroundInfo(0L, 0L)
@@ -46,8 +50,20 @@ class ModelDownloadWorker @AssistedInject constructor(
 
         if (SemanticModelConfig.isModelDownloaded(appContext)) {
             registry.completeModelDownload(modelFile.length())
+            orchestrator.onSemanticModelDownloaded()
             return@withContext Result.success()
         }
+
+        if (modelFile.exists() && modelFile.length() == SemanticModelConfig.MODEL_SIZE_BYTES) {
+            if (sha256(modelFile) == SemanticModelConfig.MODEL_SHA256) {
+                SemanticModelConfig.writeVerifiedMarker(appContext)
+                registry.completeModelDownload(modelFile.length())
+                orchestrator.onSemanticModelDownloaded()
+                return@withContext Result.success()
+            }
+            modelFile.delete()
+        }
+
 
         val directory = SemanticModelConfig.modelDirectory(appContext)
         if (!directory.exists() && !directory.mkdirs()) {
@@ -55,7 +71,10 @@ class ModelDownloadWorker @AssistedInject constructor(
             return@withContext Result.failure()
         }
 
-        if (StatFs(directory.path).availableBytes < SemanticModelConfig.MIN_FREE_STORAGE_BYTES) {
+        val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+        val requiredFree =
+            (SemanticModelConfig.MIN_FREE_STORAGE_BYTES - existingBytes).coerceAtLeast(0L)
+        if (StatFs(directory.path).availableBytes < requiredFree) {
             registry.failModelDownload("Not enough free storage. Free up space and try again.")
             return@withContext Result.failure()
         }
@@ -65,11 +84,11 @@ class ModelDownloadWorker @AssistedInject constructor(
         try {
             promoteToForeground(0L, 0L)
 
-            val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
-            val activeConnection =
-                openConnection(SemanticModelConfig.MODEL_DOWNLOAD_URL, existingBytes)
+            var resumedBytes = existingBytes
+            var activeConnection =
+                openConnection(SemanticModelConfig.MODEL_DOWNLOAD_URL, resumedBytes)
             connection = activeConnection
-            val responseCode = activeConnection.responseCode
+            var responseCode = activeConnection.responseCode
 
             if (responseCode == HTTP_RANGE_NOT_SATISFIABLE) {
                 tempFile.delete()
@@ -77,19 +96,33 @@ class ModelDownloadWorker @AssistedInject constructor(
                 return@withContext Result.retry()
             }
 
+            if (responseCode == HttpURLConnection.HTTP_PARTIAL && parseContentRangeStart(
+                    activeConnection
+                ) != resumedBytes
+            ) {
+                activeConnection.disconnect()
+                tempFile.delete()
+                resumedBytes = 0L
+                activeConnection = openConnection(SemanticModelConfig.MODEL_DOWNLOAD_URL, 0L)
+                connection = activeConnection
+                responseCode = activeConnection.responseCode
+            }
+
             val append = responseCode == HttpURLConnection.HTTP_PARTIAL
             if (!append && responseCode != HttpURLConnection.HTTP_OK) {
                 throw IOException("Unexpected server response $responseCode")
             }
 
+
             val totalBytes = if (append) {
                 parseContentRangeTotal(activeConnection)
-                    ?: (existingBytes + activeConnection.contentLengthLong).coerceAtLeast(0L)
+                    ?: (resumedBytes + activeConnection.contentLengthLong).coerceAtLeast(0L)
             } else {
                 activeConnection.contentLengthLong.coerceAtLeast(0L)
             }
 
-            var downloaded = if (append) existingBytes else 0L
+            var downloaded = if (append) resumedBytes else 0L
+
             var lastReportedBytes = downloaded
             var lastReportTime = SystemClock.elapsedRealtime()
 
@@ -128,9 +161,17 @@ class ModelDownloadWorker @AssistedInject constructor(
                 throw IOException("Incomplete download")
             }
 
+            if (tempFile.length() != SemanticModelConfig.MODEL_SIZE_BYTES || sha256(tempFile) != SemanticModelConfig.MODEL_SHA256) {
+                tempFile.delete()
+                throw IOException("Model verification failed")
+            }
+
             moveIntoPlace(tempFile, modelFile)
+            SemanticModelConfig.writeVerifiedMarker(appContext)
             registry.completeModelDownload(modelFile.length())
+            orchestrator.onSemanticModelDownloaded()
             Result.success()
+
         } catch (e: CancellationException) {
             registry.resetModelDownload()
             throw e
@@ -190,6 +231,25 @@ class ModelDownloadWorker @AssistedInject constructor(
         val header = connection.getHeaderField("Content-Range") ?: return null
         return header.substringAfterLast('/').trim().toLongOrNull()
     }
+
+    private fun parseContentRangeStart(connection: HttpURLConnection): Long? {
+        val header = connection.getHeaderField("Content-Range") ?: return null
+        return header.substringAfter("bytes ").substringBefore("-").trim().toLongOrNull()
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
 
     private fun moveIntoPlace(tempFile: File, modelFile: File) {
         val source = tempFile.toPath()

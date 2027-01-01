@@ -19,6 +19,7 @@ class MlCpuController @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) {
     private val maxCores = Runtime.getRuntime().availableProcessors()
+
     private val backgroundExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)

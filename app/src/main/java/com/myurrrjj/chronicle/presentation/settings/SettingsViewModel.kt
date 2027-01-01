@@ -109,9 +109,11 @@ class SettingsViewModel @Inject constructor(
             }
 
             SettingsEvent.DownloadSemanticModel -> {
-                setState { copy(showSemanticSheet = false, pendingSemanticStart = true) }
+                setState { copy(showSemanticSheet = false) }
                 viewModelScope.launch {
                     settingsRepository.setSemanticSearchEnabled(true)
+                    settingsRepository.setSemanticStartPending(true)
+
                     workOrchestrator.startModelDownload(
                         settingsRepository.settings.first().semanticDownloadWifiOnly
                     )
@@ -132,7 +134,11 @@ class SettingsViewModel @Inject constructor(
 
 
             SettingsEvent.CancelModelDownload -> {
-                workOrchestrator.cancelModelDownload()
+                viewModelScope.launch {
+                    settingsRepository.setSemanticSearchEnabled(false)
+                    settingsRepository.setSemanticStartPending(false)
+                    workOrchestrator.cancelModelDownload()
+                }
             }
 
             SettingsEvent.PauseSemanticIndexing -> {
@@ -151,9 +157,9 @@ class SettingsViewModel @Inject constructor(
             }
 
             SettingsEvent.DeleteSemanticData -> {
-                setState { copy(pendingSemanticStart = false) }
                 viewModelScope.launch {
                     settingsRepository.setSemanticSearchEnabled(false)
+                    settingsRepository.setSemanticStartPending(false)
                     workOrchestrator.deleteSemanticModelAndIndex()
                 }
             }
@@ -162,18 +168,14 @@ class SettingsViewModel @Inject constructor(
 
     private fun observeSettings() {
         viewModelScope.launch {
-            settingsRepository.settings
-                .onStart {
+            settingsRepository.settings.onStart {
                     setState { copy(isLoading = true) }
-                }
-                .catch {
+            }.catch {
                     setState { copy(isLoading = false) }
-                }
-                .collect { newSettings ->
+            }.collect { newSettings ->
                     setState {
                         copy(
-                            isLoading = false,
-                            appSettings = newSettings
+                            isLoading = false, appSettings = newSettings
                         )
                     }
                 }
@@ -191,22 +193,11 @@ class SettingsViewModel @Inject constructor(
     private fun observeModelDownload() {
         viewModelScope.launch {
             workOrchestrator.modelDownloadProgress.collect { progress ->
-                val startIndexing = progress.status == ModelDownloadStatus.DOWNLOADED &&
-                        uiState.value.pendingSemanticStart
-
-                setState {
-                    copy(
-                        modelDownload = progress,
-                        pendingSemanticStart = if (startIndexing) false else pendingSemanticStart
-                    )
-                }
-
-                if (startIndexing) {
-                    workOrchestrator.startSemanticIndexing()
-                }
+                setState { copy(modelDownload = progress) }
             }
         }
     }
+
 
     private fun observeSemanticIndexing() {
         viewModelScope.launch {

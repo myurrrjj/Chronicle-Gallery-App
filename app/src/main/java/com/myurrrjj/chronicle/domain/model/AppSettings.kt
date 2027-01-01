@@ -11,7 +11,8 @@ data class AppSettings(
     val semanticIndexingPaused: Boolean = false,
     val semanticDownloadWifiOnly: Boolean = true,
     val semanticIndexingSchedule: FaceIndexingSchedule = FaceIndexingSchedule.WHILE_CHARGING,
-    val boostCpuWhileCharging: Boolean = false
-
+    val boostCpuWhileCharging: Boolean = false,
+    val semanticStartPending: Boolean = false,
+    val semanticGeneration: Long = 0L
 
 )

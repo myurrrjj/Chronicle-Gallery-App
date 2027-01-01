@@ -295,6 +295,13 @@ class GalleryWorkOrchestrator @Inject constructor(
         workManager.cancelUniqueWork(LANE_MODEL_DOWNLOAD)
         registry.resetModelDownload()
     }
+    suspend fun onSemanticModelDownloaded() {
+        if (!settingsRepository.consumeSemanticStartPending()) return
+        val settings = settingsRepository.settings.first()
+        if (!settings.semanticSearchEnabled) return
+        startSemanticIndexing()
+    }
+
 
     suspend fun deleteSemanticModelAndIndex() {
         workManager.cancelUniqueWork(LANE_MODEL_DOWNLOAD)
@@ -305,8 +312,10 @@ class GalleryWorkOrchestrator @Inject constructor(
         semanticEmbedder.close()
         val modelFile = SemanticModelConfig.modelFile(context)
         val tempFile = SemanticModelConfig.tempDownloadFile(context)
+        val markerFile = SemanticModelConfig.verifiedMarkerFile(context)
         runCatching { if (modelFile.exists()) modelFile.delete() }
         runCatching { if (tempFile.exists()) tempFile.delete() }
+        runCatching { if (markerFile.exists()) markerFile.delete() }
         registry.resetModelDownload()
         registry.resetSemantic()
     }
