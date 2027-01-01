@@ -15,6 +15,7 @@ import androidx.work.WorkQuery
 import androidx.work.workDataOf
 import com.myurrrjj.chronicle.core.ml.SemanticEmbedder
 import com.myurrrjj.chronicle.core.ml.SemanticModelConfig
+import com.myurrrjj.chronicle.core.search.SemanticVectorStore
 import com.myurrrjj.chronicle.data.local.dao.SemanticDao
 import com.myurrrjj.chronicle.domain.model.FaceIndexingOptions
 import com.myurrrjj.chronicle.domain.model.FaceIndexingProgress
@@ -54,6 +55,8 @@ class GalleryWorkOrchestrator @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val semanticDao: SemanticDao,
     private val semanticEmbedder: SemanticEmbedder,
+    private val semanticVectorStore: SemanticVectorStore,
+    private val gate: MlExecutionGate,
     private val registry: BackgroundTaskRegistry
 ) {
     private val metadataEnqueueMutex = Mutex()
@@ -182,13 +185,13 @@ class GalleryWorkOrchestrator @Inject constructor(
     }
 
     suspend fun ensurePeriodicMetadataSync() {
-        val request =
-            PeriodicWorkRequestBuilder<FastMetadataLaneWorker>(12, TimeUnit.HOURS).setInitialDelay(
-                12, TimeUnit.HOURS
-            ).setInputData(workDataOf(FastMetadataLaneWorker.KEY_FORCE_SCAN to true))
-                .setConstraints(
-                    Constraints.Builder().setRequiresBatteryNotLow(true).build()
-                ).build()
+        val request = PeriodicWorkRequestBuilder<FastMetadataLaneWorker>(
+            12, TimeUnit.HOURS
+        ).setInitialDelay(
+            12, TimeUnit.HOURS
+        ).setInputData(workDataOf(FastMetadataLaneWorker.KEY_FORCE_SCAN to true)).setConstraints(
+            Constraints.Builder().setRequiresBatteryNotLow(true).build()
+        ).build()
 
         workManager.enqueueUniquePeriodicWork(
             LANE_FAST_METADATA_PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request
@@ -214,15 +217,16 @@ class GalleryWorkOrchestrator @Inject constructor(
     }
 
     fun ensurePeriodicBackgroundCache() {
-        val request =
-            PeriodicWorkRequestBuilder<BackgroundCacheLaneWorker>(12, TimeUnit.HOURS).setInputData(
-                workDataOf(
-                    BackgroundCacheLaneWorker.KEY_RUN_THUMBNAILS to false,
-                    BackgroundCacheLaneWorker.KEY_RUN_LOCATIONS to true
-                )
-            ).setConstraints(
-                Constraints.Builder().setRequiresBatteryNotLow(true).build()
-            ).build()
+        val request = PeriodicWorkRequestBuilder<BackgroundCacheLaneWorker>(
+            12, TimeUnit.HOURS
+        ).setInputData(
+            workDataOf(
+                BackgroundCacheLaneWorker.KEY_RUN_THUMBNAILS to false,
+                BackgroundCacheLaneWorker.KEY_RUN_LOCATIONS to true
+            )
+        ).setConstraints(
+            Constraints.Builder().setRequiresBatteryNotLow(true).build()
+        ).build()
 
         workManager.enqueueUniquePeriodicWork(
             LANE_BACKGROUND_CACHE_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request
@@ -295,6 +299,7 @@ class GalleryWorkOrchestrator @Inject constructor(
         workManager.cancelUniqueWork(LANE_MODEL_DOWNLOAD)
         registry.resetModelDownload()
     }
+
     suspend fun onSemanticModelDownloaded() {
         if (!settingsRepository.consumeSemanticStartPending()) return
         val settings = settingsRepository.settings.first()
@@ -304,21 +309,28 @@ class GalleryWorkOrchestrator @Inject constructor(
 
 
     suspend fun deleteSemanticModelAndIndex() {
-        workManager.cancelUniqueWork(LANE_MODEL_DOWNLOAD)
-        workManager.cancelUniqueWork(LANE_ML_SEMANTIC)
-        workManager.cancelUniqueWork(LANE_ML_SEMANTIC_PERIODIC)
+        settingsRepository.setSemanticSearchEnabled(false)
+        settingsRepository.setSemanticStartPending(false)
+        settingsRepository.bumpSemanticGeneration()
+        workManager.cancelUniqueWork(LANE_MODEL_DOWNLOAD).result.await()
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC).result.await()
+        workManager.cancelUniqueWork(LANE_ML_SEMANTIC_PERIODIC).result.await()
+        gate.withHeavyMlLock {
+            semanticEmbedder.close()
+            semanticDao.clearAllSemanticData()
+            semanticVectorStore.clear()
+            val modelFile = SemanticModelConfig.modelFile(context)
+            val tempFile = SemanticModelConfig.tempDownloadFile(context)
+            val markerFile = SemanticModelConfig.verifiedMarkerFile(context)
+            runCatching { if (modelFile.exists()) modelFile.delete() }
+            runCatching { if (tempFile.exists()) tempFile.delete() }
+            runCatching { if (markerFile.exists()) markerFile.delete() }
+        }
         settingsRepository.setSemanticIndexingPaused(false)
-        semanticDao.clearAllSemanticData()
-        semanticEmbedder.close()
-        val modelFile = SemanticModelConfig.modelFile(context)
-        val tempFile = SemanticModelConfig.tempDownloadFile(context)
-        val markerFile = SemanticModelConfig.verifiedMarkerFile(context)
-        runCatching { if (modelFile.exists()) modelFile.delete() }
-        runCatching { if (tempFile.exists()) tempFile.delete() }
-        runCatching { if (markerFile.exists()) markerFile.delete() }
         registry.resetModelDownload()
         registry.resetSemantic()
     }
+
 
     suspend fun startSemanticIndexing() {
         if (!SemanticModelConfig.isModelDownloaded(context)) {
@@ -353,12 +365,17 @@ class GalleryWorkOrchestrator @Inject constructor(
     }
 
     suspend fun resetSemanticIndexing() {
+        settingsRepository.bumpSemanticGeneration()
         workManager.cancelUniqueWork(LANE_ML_SEMANTIC).result.await()
         workManager.cancelUniqueWork(LANE_ML_SEMANTIC_PERIODIC).result.await()
+        gate.withHeavyMlLock {
+            semanticDao.clearAllSemanticData()
+            semanticVectorStore.clear()
+        }
         settingsRepository.setSemanticIndexingPaused(false)
-        semanticDao.clearAllSemanticData()
         registry.resetSemantic()
     }
+
 
     fun cancelAllMediaWork() {
         workManager.cancelUniqueWork(LANE_FAST_METADATA)

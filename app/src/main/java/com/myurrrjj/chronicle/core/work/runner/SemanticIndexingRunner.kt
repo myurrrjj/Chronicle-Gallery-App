@@ -68,7 +68,9 @@ class SemanticIndexingRunner @Inject constructor(
                 semanticDao.getProcessedMediaIds(SemanticModelConfig.MODEL_VERSION).toSet()
             val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
             val profile = mlCpuController.currentProfile()
+            val startGeneration = settingsRepository.settings.first().semanticGeneration
             val totalLibrary = allMedia.size
+
             var processedCount = totalLibrary - pendingMedia.size
             registry.beginSemantic(total = totalLibrary, processed = processedCount)
             if (pendingMedia.isEmpty()) {
@@ -80,7 +82,9 @@ class SemanticIndexingRunner @Inject constructor(
             var gatePaused = false
             for (chunk in pendingMedia.chunked(profile.batchSize)) {
                 currentCoroutineContext().ensureActive()
+                if (isStale(startGeneration)) return RunnerOutcome.SUCCESS
                 if (isPauseRequested()) {
+
                     yield()
                     if (isPauseRequested()) {
                         pausedOut = true
@@ -107,8 +111,10 @@ class SemanticIndexingRunner @Inject constructor(
                     )
                 }
                 if (batchMediaIds.isNotEmpty()) {
+                    if (isStale(startGeneration)) return RunnerOutcome.SUCCESS
                     semanticDao.commitProcessedBatch(batchMediaIds, embeddings, statuses)
                 }
+
                 registry.reportSemantic(
                     processed = processedCount, total = totalLibrary, currentItem = null
                 )
@@ -216,6 +222,10 @@ class SemanticIndexingRunner @Inject constructor(
     private suspend fun isPauseRequested(): Boolean = runCatching {
         settingsRepository.settings.first().semanticIndexingPaused
     }.getOrDefault(false)
+
+    private suspend fun isStale(startGeneration: Long): Boolean =
+        settingsRepository.settings.first().semanticGeneration != startGeneration
+
 
     private companion object {
         const val TAG = "SemanticIndexingRunner"

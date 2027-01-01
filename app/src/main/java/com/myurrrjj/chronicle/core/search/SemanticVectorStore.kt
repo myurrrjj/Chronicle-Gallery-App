@@ -56,7 +56,14 @@ class SemanticVectorStore @Inject constructor(
         return best.values.sortedByDescending { it.score }.take(topK)
     }
 
+    suspend fun clear() = lock.withLock {
+        entries = emptyList()
+        loadedCount = -1
+        loadedStamp = -1L
+    }
+
     private suspend fun loadEntries(): List<VectorEntry> = lock.withLock {
+
         val stamp = semanticDao.getEmbeddingStamp(SemanticModelConfig.MODEL_VERSION)
         if (stamp.count == loadedCount && stamp.lastProcessedAt == loadedStamp) return entries
 
