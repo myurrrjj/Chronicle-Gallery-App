@@ -3,16 +3,21 @@ package com.myurrrjj.chronicle.core.ml
 import android.content.Context
 import android.os.BatteryManager
 import android.os.Process
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
 import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.milliseconds
 
 @Singleton
 class MlCpuController @Inject constructor(
@@ -27,15 +32,28 @@ class MlCpuController @Inject constructor(
         }, "chronicle-ml-background").apply { isDaemon = true }
     }
 
+    private val _superBoost = MutableStateFlow<Set<IndexingPipeline>>(emptySet())
+    val superBoost: StateFlow<Set<IndexingPipeline>> = _superBoost.asStateFlow()
+
     val mlBackgroundDispatcher: CoroutineDispatcher = backgroundExecutor.asCoroutineDispatcher()
+    fun setSuperBoost(pipelines: Set<IndexingPipeline>) {
+        _superBoost.value = pipelines
+    }
+
+    fun clearSuperBoost() {
+        _superBoost.value = emptySet()
+    }
+
+
     suspend fun <T> runOnMlThread(block: () -> T): T =
         withContext(mlBackgroundDispatcher) { block() }
 
     suspend fun currentProfile(): MlCpuProfile {
-        val boostEnabled = settingsRepository.settings.first().boostCpuWhileCharging
+        if (_superBoost.value.isNotEmpty()) return MlCpuProfile.superBoost(maxCores)
+        val boostEnabled = settingsRepository.settings.first().indexing.boostWhileCharging
+
         return if (boostEnabled && isCharging()) {
             MlCpuProfile.chargingBoost(maxCores)
-
         } else {
             MlCpuProfile.QUIET
         }
@@ -43,13 +61,13 @@ class MlCpuController @Inject constructor(
 
     suspend fun paceAfterItem(profile: MlCpuProfile) {
         if (profile.interItemDelayMs > 0L) {
-            delay(profile.interItemDelayMs)
+            delay(profile.interItemDelayMs.milliseconds)
         }
     }
 
     suspend fun paceAfterVideoFrame(profile: MlCpuProfile) {
         if (profile.videoFrameDelayMs > 0L) {
-            delay(profile.videoFrameDelayMs)
+            delay(profile.videoFrameDelayMs.milliseconds)
         }
     }
 

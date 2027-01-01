@@ -9,6 +9,7 @@ import com.myurrrjj.chronicle.core.ml.FaceClusterer
 import com.myurrrjj.chronicle.core.ml.FaceCropper
 import com.myurrrjj.chronicle.core.ml.FaceEmbedder
 import com.myurrrjj.chronicle.core.ml.MlCpuController
+import com.myurrrjj.chronicle.core.ml.MlCpuMode
 import com.myurrrjj.chronicle.core.ml.MlCpuProfile
 import com.myurrrjj.chronicle.core.ml.MlKitFaceDetector
 import com.myurrrjj.chronicle.core.ml.VideoKeyframeExtractor
@@ -18,15 +19,21 @@ import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.data.local.dao.FaceDao
 import com.myurrrjj.chronicle.data.local.entity.FaceEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.MediaProcessingStatusEntity
+import com.myurrrjj.chronicle.domain.model.IndexingOutcome
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
+import com.myurrrjj.chronicle.domain.model.IndexingRun
+import com.myurrrjj.chronicle.domain.model.IndexingTrigger
 import com.myurrrjj.chronicle.domain.model.MediaAsset
+import com.myurrrjj.chronicle.domain.repository.IndexingHistoryRepository
 import com.myurrrjj.chronicle.domain.repository.MediaRepository
 import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import javax.inject.Inject
@@ -47,19 +54,40 @@ class FaceIndexingRunner @Inject constructor(
     private val gate: MlExecutionGate,
     private val contentResolver: ContentResolver,
     private val mlCpuController: MlCpuController,
+    private val historyRepository: IndexingHistoryRepository
 
-    ) {
+) {
     suspend fun run(
         runAttemptCount: Int,
+        trigger: IndexingTrigger,
         onProgressNotification: suspend (text: String, processed: Int, total: Int) -> Unit
     ): RunnerOutcome {
+        val startedAtMs = System.currentTimeMillis()
+        var processedThisRun = 0
+        var total = 0
+        var kind = IndexingOutcome.COMPLETED
+        var note: String? = null
+        suspend fun finish(outcome: RunnerOutcome): RunnerOutcome {
+            if (processedThisRun > 0 || kind != IndexingOutcome.COMPLETED) {
+                historyRepository.record(
+                    IndexingRun(
+                        id = startedAtMs,
+                        pipeline = IndexingPipeline.PEOPLE,
+                        trigger = trigger,
+                        startedAtMs = startedAtMs,
+                        endedAtMs = System.currentTimeMillis(),
+                        processed = processedThisRun,
+                        total = total,
+                        outcome = kind,
+                        note = note
+                    )
+                )
+            }
+            return outcome
+        }
         try {
             onProgressNotification("Preparing your library…", 0, 0)
 
-            if (isPauseRequested()) {
-                registry.confirmFacePaused(0, 0)
-                return RunnerOutcome.SUCCESS
-            }
 
             faceClusterer.reclusterOrphans()
             val allMedia = mediaRepository.getAllMedia().first()
@@ -74,41 +102,30 @@ class FaceIndexingRunner @Inject constructor(
             }
             val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
 
-            val totalLibrary = allMedia.size
-            var processedCount = totalLibrary - pendingMedia.size
+            total = allMedia.size
+            var processedCount = total - pendingMedia.size
             var facesCount = faceDao.getFaceCount()
 
-            registry.beginFace(
-                total = totalLibrary, processed = processedCount, facesFound = facesCount
+            registry.begin(
+                pipeline = IndexingPipeline.PEOPLE,
+                total = total,
+                processed = processedCount,
+                facesFound = facesCount
             )
 
             if (pendingMedia.isEmpty()) {
-                registry.completeFace(totalLibrary)
-                return RunnerOutcome.SUCCESS
+                registry.complete(IndexingPipeline.PEOPLE, total)
+                return finish(RunnerOutcome.SUCCESS)
             }
 
             val cropDir = File(context.filesDir, CROP_DIR).apply { mkdirs() }
             val profile = mlCpuController.currentProfile()
             val sliceStartMs = SystemClock.elapsedRealtime()
-            var pausedOut = false
             var gatePaused = false
             var sliceExpired = false
 
-
             for (chunk in pendingMedia.chunked(profile.batchSize)) {
                 currentCoroutineContext().ensureActive()
-                if (gate.shouldPauseBackgroundWork()) {
-                    gatePaused = true
-                    break
-                }
-
-                if (isPauseRequested()) {
-                    yield()
-                    if (isPauseRequested()) {
-                        pausedOut = true
-                        break
-                    }
-                }
 
                 val batchEmbeddings = mutableListOf<Pair<FaceEmbeddingEntity, Bitmap>>()
                 val ledger = mutableListOf<MediaProcessingStatusEntity>()
@@ -119,25 +136,16 @@ class FaceIndexingRunner @Inject constructor(
                     if (isSliceExpired(sliceStartMs, profile)) {
                         sliceExpired = true
                         break
-
                     }
-                    if (gate.shouldPauseBackgroundWork()) {
+                    if (shouldPause(profile)) {
                         gatePaused = true
                         break
                     }
-                    if (isPauseRequested()) {
-                        pausedOut = true
-                        break
-                    }
-
 
                     val facesForMedia = processSingleMedia(media, profile, sliceStartMs)
                     if (facesForMedia == null) {
-                        when {
-                            isSliceExpired(sliceStartMs, profile) -> sliceExpired = true
-                            isPauseRequested() -> pausedOut = true
-                            else -> gatePaused = true
-                        }
+                        if (isSliceExpired(sliceStartMs, profile)) sliceExpired =
+                            true else gatePaused = true
                         break
                     }
 
@@ -150,23 +158,29 @@ class FaceIndexingRunner @Inject constructor(
                     )
 
                     processedCount++
+                    processedThisRun++
 
-                    registry.reportFace(
+                    registry.report(
+                        pipeline = IndexingPipeline.PEOPLE,
                         processed = processedCount,
-                        total = totalLibrary,
-                        facesFound = facesCount + batchEmbeddings.size,
-                        currentItem = media.name
+                        total = total,
+                        currentItem = media.name,
+                        facesFound = facesCount + batchEmbeddings.size
                     )
+
+                    mlCpuController.paceAfterItem(profile)
                 }
 
-                mlCpuController.paceAfterItem(profile)
-
+                mlCpuController.runOnMlThread {
+                    batchEmbeddings.forEach { (entity, bitmap) ->
+                        writeCrop(cropDir, entity.mediaId, entity.faceIndex, bitmap)
+                    }
+                }
 
                 batchMediaIds.forEach { mediaId ->
                     val faceCount = batchEmbeddings.count { it.first.mediaId == mediaId }
                     pruneExtraCrops(cropDir, mediaId, faceCount)
                 }
-
 
                 val savedEntities = try {
                     val insertedIds = faceDao.commitProcessedBatch(
@@ -186,63 +200,81 @@ class FaceIndexingRunner @Inject constructor(
 
                 facesCount = faceDao.getFaceCount()
 
-                registry.reportFace(
+                registry.report(
+                    pipeline = IndexingPipeline.PEOPLE,
                     processed = processedCount,
-                    total = totalLibrary,
-                    facesFound = facesCount,
-                    currentItem = null
+                    total = total,
+                    currentItem = null,
+                    facesFound = facesCount
                 )
 
                 onProgressNotification(
-                    "Indexed $processedCount of $totalLibrary photos", processedCount, totalLibrary
+                    "Indexed $processedCount of $total photos", processedCount, total
                 )
+
+                if (gatePaused || sliceExpired) break
             }
 
             if (gatePaused) {
-                registry.confirmFacePaused(
-                    processed = processedCount,
-                    total = totalLibrary,
-                    message = "Paused while device is busy"
+                kind = IndexingOutcome.PARTIAL
+                note = "Phone was busy"
+                registry.waitForNextRun(
+                    IndexingPipeline.PEOPLE,
+                    processedCount,
+                    total,
+                    "Will continue when your phone is free"
                 )
-                return RunnerOutcome.RETRY
+                return finish(RunnerOutcome.RETRY)
             }
 
-            if (pausedOut) {
-                registry.confirmFacePaused(processedCount, totalLibrary)
-                return RunnerOutcome.SUCCESS
-            }
             if (sliceExpired) {
-                registry.confirmFacePaused(
-                    processedCount, totalLibrary, "Will continue in next quiet run"
+                kind = IndexingOutcome.PARTIAL
+                note = "Time slice ended"
+                registry.waitForNextRun(
+                    IndexingPipeline.PEOPLE,
+                    processedCount,
+                    total,
+                    "Will continue in the next quiet run"
                 )
-                return RunnerOutcome.SUCCESS
+                return finish(RunnerOutcome.SUCCESS)
             }
-            registry.completeFace(totalLibrary)
-            return RunnerOutcome.SUCCESS
 
+            registry.complete(IndexingPipeline.PEOPLE, total)
+            return finish(RunnerOutcome.SUCCESS)
 
         } catch (e: CancellationException) {
             Log.i(TAG, "Face runner cancelled")
+            kind = IndexingOutcome.CANCELLED
+            note = "Stopped"
+            withContext(NonCancellable) { finish(RunnerOutcome.SUCCESS) }
             throw e
         } catch (e: OutOfMemoryError) {
             System.gc()
             Log.e(TAG, "OOM during face indexing", e)
-            registry.failFace("Ran out of memory. Resume to continue from here.")
-            return RunnerOutcome.FAILURE
+            kind = IndexingOutcome.FAILED
+            note = "Ran out of memory"
+            registry.fail(IndexingPipeline.PEOPLE, "Ran out of memory. It will try again later.")
+            return finish(RunnerOutcome.FAILURE)
         } catch (e: Exception) {
             Log.e(TAG, "Face indexing failed on attempt $runAttemptCount", e)
+            kind = IndexingOutcome.FAILED
+            note = e.message ?: "Indexing stopped unexpectedly"
             return if (runAttemptCount >= MAX_ATTEMPTS - 1) {
-                registry.failFace(e.message ?: "Indexing stopped unexpectedly.")
-                RunnerOutcome.FAILURE
+                registry.fail(
+                    IndexingPipeline.PEOPLE, e.message ?: "Indexing stopped unexpectedly."
+                )
+                finish(RunnerOutcome.FAILURE)
             } else {
-                RunnerOutcome.RETRY
+                finish(RunnerOutcome.RETRY)
             }
         }
     }
 
-    private suspend fun isPauseRequested(): Boolean = runCatching {
-        settingsRepository.settings.first().faceIndexingPaused
-    }.getOrDefault(false)
+    private fun shouldPause(profile: MlCpuProfile): Boolean =
+        profile.mode != MlCpuMode.SUPER_BOOST && gate.shouldPauseBackgroundWork()
+
+    private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
+        profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
 
     private fun writeCrop(
         cropDir: File, mediaId: Long, faceIndex: Int, bitmap: Bitmap
@@ -276,6 +308,7 @@ class FaceIndexingRunner @Inject constructor(
         media: MediaAsset, profile: MlCpuProfile, sliceStartMs: Long
     ): List<Pair<FaceEmbeddingEntity, Bitmap>>? {
         if (media.isVideo) return processVideo(media, profile, sliceStartMs)
+
         val bitmap = mlCpuController.runOnMlThread {
             BitmapLoader.loadBitmapBlocking(
                 contentResolver = contentResolver, uriString = media.uriString, maxDimension = 1600
@@ -336,21 +369,15 @@ class FaceIndexingRunner @Inject constructor(
         var nextIndex = 0
         var interrupted = false
 
-
         try {
             videoKeyframeExtractor.forEachKeyframe(
                 uriString = media.uriString, maxEdgePx = VIDEO_FRAME_MAX_EDGE_PX
             ) { timestampMs, bitmap ->
                 if (results.size >= MAX_FACES_PER_VIDEO) return@forEachKeyframe false
-                if (isSliceExpired(
-                        sliceStartMs,
-                        profile
-                    ) || gate.shouldPauseBackgroundWork() || isPauseRequested()
-                ) {
+                if (isSliceExpired(sliceStartMs, profile) || shouldPause(profile)) {
                     interrupted = true
                     return@forEachKeyframe false
                 }
-
                 val faces = faceDetector.detectFaces(bitmap)
 
                 for (face in faces) {
@@ -411,10 +438,6 @@ class FaceIndexingRunner @Inject constructor(
         return results
     }
 
-    private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
-        profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
-
-
     private suspend fun embedFace(croppedFace: Bitmap): FloatArray? {
         val preProcessed = FaceCropper.preprocessForEmbedding(croppedFace)
         return try {
@@ -445,7 +468,6 @@ class FaceIndexingRunner @Inject constructor(
 
     companion object {
         private const val TAG = "FaceIndexingRunner"
-        private const val BATCH_SIZE = 20
         private const val MAX_ATTEMPTS = 3
         private const val CROP_DIR = "face_crops"
         private const val VIDEO_FRAME_MAX_EDGE_PX = 1024

@@ -1,4 +1,4 @@
-package com.myurrrjj.chronicle.presentation.settings
+package com.myurrrjj.chronicle.presentation.settings.indexing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,21 +12,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -38,12 +39,7 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SemanticPrivacySheet(
-    wifiOnly: Boolean,
-    onWifiOnlyChange: (Boolean) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
+fun IndexingHowItWorksSheet(onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -71,117 +67,96 @@ fun SemanticPrivacySheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = Icons.Rounded.Info,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(28.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(Modifier.height(16.dp))
 
                 Text(
-                    text = "Smart Search stays on your phone",
+                    text = "How indexing works",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
-                PrivacyPoint(
+                Text(
+                    text = "Chronicle reads your photos and videos on this phone so it can group people and answer Smart Search. Nothing leaves the device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                InfoBlock(
+                    icon = Icons.Rounded.Schedule,
+                    title = "It runs by itself",
+                    text = "A few times a day, in short bursts of up to three minutes. You never have to start it."
+                )
+                InfoBlock(
+                    icon = Icons.Rounded.BatterySaver,
+                    title = "It stays out of your way",
+                    text = "It pauses while you scroll or search, when the phone gets warm, and while another indexing job is running."
+                )
+                InfoBlock(
+                    icon = Icons.Rounded.Tune,
+                    title = "Your three switches",
+                    text = "Pause when battery is low and Pause when storage is low stop the work until the phone is ready. Boost while charging uses more CPU cores, but only while plugged in."
+                )
+                InfoBlock(
+                    icon = Icons.Rounded.Bolt,
+                    title = "Super Boost",
+                    text = "Runs everything at full speed right now. It uses every CPU core and the GPU, keeps the screen awake, and stops the moment you leave Chronicle."
+                )
+                InfoBlock(
                     icon = Icons.Rounded.Lock,
-                    title = "Nothing is uploaded",
-                    text = "Your photos and videos are read on this device only. No account, no cloud, no internet needed after setup."
-                )
-                PrivacyPoint(
-                    icon = Icons.Rounded.Download,
-                    title = "One download of 388 MB",
-                    text = "The model is saved once in the app's storage and works offline from then on."
-                )
-                PrivacyPoint(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = "It learns what your photos look like",
-                    text = "Every photo and video frame is turned into a list of numbers that the phone compares when you search."
-                )
-                PrivacyPoint(
-                    icon = Icons.Rounded.Delete,
-                    title = "You can remove it any time",
-                    text = "Deleting the model also deletes those numbers and frees the space."
+                    title = "What it costs",
+                    text = "Nothing is uploaded. About 388 MB once for Smart Search, plus a few kilobytes for face thumbnails. Each burst continues from where the last one stopped."
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Download only on Wi-Fi",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Waits for Wi-Fi so the download never uses mobile data.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Switch(checked = wifiOnly, onCheckedChange = onWifiOnlyChange)
-                }
+                Spacer(Modifier.height(8.dp))
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
 
             Button(
-                onClick = onConfirm,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text(text = "Download and turn on", fontWeight = FontWeight.Bold)
-            }
-
-            TextButton(
                 onClick = onDismiss,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-            ) {
-                Text("Not now")
-            }
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Got it", fontWeight = FontWeight.Bold) }
         }
     }
 }
 
 @Composable
-private fun PrivacyPoint(icon: ImageVector, title: String, text: String) {
+private fun InfoBlock(icon: ImageVector, title: String, text: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.Top
+            .padding(vertical = 10.dp)
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
         }
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -189,10 +164,10 @@ private fun PrivacyPoint(icon: ImageVector, title: String, text: String) {
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

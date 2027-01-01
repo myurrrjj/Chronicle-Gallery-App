@@ -1,6 +1,7 @@
 package com.myurrrjj.chronicle.presentation.settings
 
-//import com.myurrrjj.chronicle.presentation.indexing.FaceIndexingStartSheet
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -27,11 +28,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.ViewDay
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,13 +58,18 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myurrrjj.chronicle.core.presentation.components.bouncyClick
-import com.myurrrjj.chronicle.core.presentation.indexing.FaceIndexingProgressCard
-import com.myurrrjj.chronicle.core.presentation.indexing.FaceIndexingStartSheet
-import com.myurrrjj.chronicle.domain.model.FaceIndexingSchedule
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
+import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
+import com.myurrrjj.chronicle.presentation.settings.indexing.IndexingHistorySheet
+import com.myurrrjj.chronicle.presentation.settings.indexing.IndexingHowItWorksSheet
+import com.myurrrjj.chronicle.presentation.settings.indexing.IndexingSection
+import com.myurrrjj.chronicle.presentation.settings.indexing.SuperBoostSheet
 
 sealed interface SettingItem {
     val title: String
@@ -99,6 +104,27 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
+    val activity = LocalActivity.current
+    val superBoostActive = state.superBoost.isNotEmpty()
+    DisposableEffect(superBoostActive) {
+        val window = activity?.window
+        if (superBoostActive) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.setEvent(SettingsEvent.StopSuperBoost)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val settingsList = remember(state.appSettings) {
         listOf(
@@ -123,7 +149,6 @@ fun SettingsScreen(
                 },
                 optionLabel = { "${it}s" }
             ),
-
             SettingItem.SegmentedOptions(
                 title = "Default View Mode",
                 subtitle = "Choose how your gallery grid looks when the app opens",
@@ -136,47 +161,6 @@ fun SettingsScreen(
                 },
                 optionLabel = {
                     it.name.lowercase().replaceFirstChar { char -> char.uppercase() }
-                }),
-            SettingItem.SegmentedOptions(
-                title = "Face indexing schedule",
-                subtitle = "When Chronicle is allowed to scan for faces",
-                icon = Icons.Rounded.Face,
-                options = FaceIndexingSchedule.entries,
-                selectedOption = state.appSettings.faceIndexingOptions.schedule,
-                onOptionSelected = { schedule ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.setEvent(
-                        SettingsEvent.ChangeFaceIndexingOptions(
-                            state.appSettings.faceIndexingOptions.copy(schedule = schedule)
-                        )
-                    )
-                },
-                optionLabel = { it.label }),
-            SettingItem.Toggle(
-                title = "Pause when battery is low",
-                subtitle = "Stops scanning below 15% and resumes when you charge",
-                icon = Icons.Rounded.Face,
-                isChecked = state.appSettings.faceIndexingOptions.pauseOnLowBattery,
-                onToggle = { enabled ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.setEvent(
-                        SettingsEvent.ChangeFaceIndexingOptions(
-                            state.appSettings.faceIndexingOptions.copy(pauseOnLowBattery = enabled)
-                        )
-                    )
-                }),
-            SettingItem.Toggle(
-                title = "Pause when storage is low",
-                subtitle = "Stops scanning if the device runs short on space",
-                icon = Icons.Rounded.Face,
-                isChecked = state.appSettings.faceIndexingOptions.pauseOnLowStorage,
-                onToggle = { enabled ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    viewModel.setEvent(
-                        SettingsEvent.ChangeFaceIndexingOptions(
-                            state.appSettings.faceIndexingOptions.copy(pauseOnLowStorage = enabled)
-                        )
-                    )
                 })
         )
     }
@@ -221,50 +205,58 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-
-                    item(key = "semantic_search") {
-                        SemanticSearchCard(
-                            enabled = state.appSettings.semanticSearchEnabled,
-                            download = state.modelDownload,
-                            indexing = state.semanticIndexing,
+                    item(key = "indexing") {
+                        IndexingSection(
+                            people = state.people,
+                            smartSearch = state.smartSearch,
+                            modelDownload = state.modelDownload,
+                            semanticSearchEnabled = state.appSettings.semanticSearchEnabled,
                             wifiOnly = state.appSettings.semanticDownloadWifiOnly,
-                            boostWhileCharging = state.appSettings.boostCpuWhileCharging,
-                            autoRunLog = state.appSettings.semanticAutoRunLog,
-                            onToggle = { viewModel.setEvent(SettingsEvent.ToggleSemanticSearch(it)) },
-                            onDownload = { viewModel.setEvent(SettingsEvent.DownloadSemanticModel) },
-                            onCancelDownload = { viewModel.setEvent(SettingsEvent.CancelModelDownload) },
+                            preferences = state.appSettings.indexing,
+                            superBoost = state.superBoost,
+                            onToggleSemanticSearch = {
+                                viewModel.setEvent(SettingsEvent.ToggleSemanticSearch(it))
+                            },
+                            onDownloadModel = {
+                                viewModel.setEvent(SettingsEvent.DownloadSemanticModel)
+                            },
+                            onCancelDownload = {
+                                viewModel.setEvent(SettingsEvent.CancelModelDownload)
+                            },
                             onWifiOnlyChange = {
                                 viewModel.setEvent(SettingsEvent.ChangeSemanticWifiOnly(it))
                             },
-                            onBoostChange = {
-                                viewModel.setEvent(SettingsEvent.ToggleBoostCpuWhileCharging(it))
+                            onPauseOnLowBatteryChange = {
+                                viewModel.setEvent(SettingsEvent.TogglePauseOnLowBattery(it))
                             },
-
-                            onPause = { viewModel.setEvent(SettingsEvent.PauseSemanticIndexing) },
-                            onResume = { viewModel.setEvent(SettingsEvent.ResumeSemanticIndexing) },
-                            onReindex = { viewModel.setEvent(SettingsEvent.ReindexSemantic) },
-                            onDelete = { viewModel.setEvent(SettingsEvent.DeleteSemanticData) }
+                            onPauseOnLowStorageChange = {
+                                viewModel.setEvent(SettingsEvent.TogglePauseOnLowStorage(it))
+                            },
+                            onBoostWhileChargingChange = {
+                                viewModel.setEvent(SettingsEvent.ToggleBoostWhileCharging(it))
+                            },
+                            onOpenSuperBoost = {
+                                viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.SUPER_BOOST))
+                            },
+                            onStopSuperBoost = {
+                                viewModel.setEvent(SettingsEvent.StopSuperBoost)
+                            },
+                            onOpenHowItWorks = {
+                                viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.HOW_IT_WORKS))
+                            },
+                            onOpenHistory = {
+                                viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.HISTORY))
+                            },
+                            onResetPeople = {
+                                viewModel.setEvent(SettingsEvent.ResetPeopleIndex)
+                            },
+                            onReindexSmartSearch = {
+                                viewModel.setEvent(SettingsEvent.ReindexSmartSearch)
+                            },
+                            onDeleteSmartSearch = {
+                                viewModel.setEvent(SettingsEvent.DeleteSmartSearchData)
+                            }
                         )
-                    }
-
-                    if (state.faceIndexing.isVisible) {
-                        item(key = "face_indexing_progress") {
-                            FaceIndexingProgressCard(
-                                progress = state.faceIndexing,
-                                onPause = {
-                                    viewModel.setEvent(SettingsEvent.PauseFaceIndexing)
-                                },
-                                onResume = {
-                                    viewModel.setEvent(SettingsEvent.ResumeFaceIndexing)
-                                },
-                                onForceStop = {
-                                    viewModel.setEvent(SettingsEvent.ForceStopFaceIndexing)
-                                },
-                                onReset = {
-                                    viewModel.setEvent(SettingsEvent.ResetFaceIndexing)
-                                }
-                            )
-                        }
                     }
                     items(settingsList, key = { it.title }) { item ->
                         when (item) {
@@ -272,63 +264,35 @@ fun SettingsScreen(
                             is SettingItem.SegmentedOptions<*> -> SettingsSegmentedCard(item)
                         }
                     }
-//                    item {
-//                        Button(
-//                            onClick = onOpenFaceLab, modifier = Modifier.fillMaxWidth()
-//                        ) {
-//                            Text("Developer Tools — Face Quality Lab")
-//                        }
-//                    }
-                    item(key = "face_indexing_action") {
-                        Button(
-                            onClick = {
-                                if (state.faceIndexing.canResume) {
-                                    viewModel.setEvent(SettingsEvent.ResumeFaceIndexing)
-                                } else {
-                                    viewModel.setEvent(SettingsEvent.OpenFaceIndexingSheet)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = state.faceIndexing.canStart ||
-                                    state.faceIndexing.canResume ||
-                                    state.faceIndexing.status ==
-                                    com.myurrrjj.chronicle.domain.model.FaceIndexingStatus.PAUSED
-                        ) {
-                            Text(
-                                when {
-                                    state.faceIndexing.canResume -> "Resume face indexing"
-                                    state.faceIndexing.isBusy -> "Indexing in progress…"
-                                    state.faceIndexing.canStart -> "Start face indexing"
-                                    else -> "All photos indexed"
-                                }
-                            )
-                        }
-                    }
                     item(key = "legal_footer") { LegalFooter() }
-
-
                 }
             }
         }
     }
-    if (state.showSemanticSheet) {
-        SemanticPrivacySheet(
-            wifiOnly = state.appSettings.semanticDownloadWifiOnly,
-            onWifiOnlyChange = { viewModel.setEvent(SettingsEvent.ChangeSemanticWifiOnly(it)) },
-            onConfirm = { viewModel.setEvent(SettingsEvent.DownloadSemanticModel) },
-            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSemanticSheet) }
-        )
-    }
 
-    if (state.showFaceIndexingSheet) {
-        FaceIndexingStartSheet(
-            initialOptions = state.appSettings.faceIndexingOptions,
-            progress = state.faceIndexing,
-            onDismiss = { viewModel.setEvent(SettingsEvent.DismissFaceIndexingSheet) },
-            onStart = { options ->
-                viewModel.setEvent(SettingsEvent.StartFaceIndexing(options))
-            }
+    when (state.sheet) {
+        SettingsSheet.HOW_IT_WORKS -> IndexingHowItWorksSheet(
+            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
         )
+
+        SettingsSheet.HISTORY -> IndexingHistorySheet(
+            runs = state.history,
+            onClear = { viewModel.setEvent(SettingsEvent.ClearHistory) },
+            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+        )
+
+        SettingsSheet.SUPER_BOOST -> SuperBoostSheet(
+            people = state.people,
+            smartSearch = state.smartSearch,
+            smartSearchReady = state.appSettings.semanticSearchEnabled &&
+                    state.modelDownload.status == ModelDownloadStatus.DOWNLOADED,
+            running = state.superBoost,
+            onStart = { viewModel.setEvent(SettingsEvent.StartSuperBoost(it)) },
+            onStop = { viewModel.setEvent(SettingsEvent.StopSuperBoost) },
+            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+        )
+
+        SettingsSheet.NONE -> Unit
     }
 }
 
@@ -467,9 +431,9 @@ private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>) {
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .fillMaxHeight() // <-- Matches IntrinsicSize.Min of the Row
+                                                .fillMaxHeight()
                                                 .heightIn(min = 56.dp)
-                                                .clip(RoundedCornerShape(16.dp)) // <-- Never distorts into an egg shape!
+                                                .clip(RoundedCornerShape(16.dp))
                                                 .background(containerColor)
                                                 .bouncyClick {
                                                     item.onOptionSelected(option)
@@ -501,7 +465,6 @@ private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>) {
         }
     }
 }
-
 
 private const val PRIVACY_POLICY_URL = "https://myurrrjj.github.io/chronicle-privacy/"
 private const val DATA_DELETION_URL =

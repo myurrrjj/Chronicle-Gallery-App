@@ -5,9 +5,10 @@ import com.myurrrjj.chronicle.core.presentation.mvi.ViewSideEffect
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewState
 import com.myurrrjj.chronicle.core.search.AmbiguousPersonMatch
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
+import com.myurrrjj.chronicle.domain.model.IndexingProgress
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.PersonCluster
-import com.myurrrjj.chronicle.domain.model.SemanticIndexingProgress
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
@@ -34,7 +35,7 @@ data class SearchState(
     val unindexedPhotoCount: Int = 0,
     val matchedTimestamps: ImmutableMap<Long, Long> = persistentMapOf(),
     val isSemanticActive: Boolean = false,
-    val semanticIndexing: SemanticIndexingProgress = SemanticIndexingProgress()
+    val semanticIndexing: IndexingProgress = IndexingProgress(pipeline = IndexingPipeline.SMART_SEARCH)
 ) : ViewState
 
 sealed class SearchEvent : ViewEvent {

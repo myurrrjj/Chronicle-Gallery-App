@@ -1,7 +1,6 @@
 package com.myurrrjj.chronicle.presentation.gallery.contract
 
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewEvent
-import com.myurrrjj.chronicle.domain.model.FaceIndexingOptions
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.PersonCluster
@@ -40,14 +39,8 @@ sealed class GalleryEvent : ViewEvent {
     data class ChangeViewMode(val viewMode: GalleryViewMode) : GalleryEvent()
 
 
-    object OpenFaceIndexingSheet : GalleryEvent()
-    object DismissFaceIndexingSheet : GalleryEvent()
-    data class StartFaceIndexing(val options: FaceIndexingOptions) : GalleryEvent()
-    object PauseFaceIndexing : GalleryEvent()
-    object ResumeFaceIndexing : GalleryEvent()
-    object ForceStopFaceIndexing : GalleryEvent()
-    object ResetFaceIndexing : GalleryEvent()
-
+    object StartPeopleSuperBoost : GalleryEvent()
+    object StopSuperBoost : GalleryEvent()
 
     object OnSettingsClicked : GalleryEvent()
 

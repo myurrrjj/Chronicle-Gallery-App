@@ -8,6 +8,8 @@ import com.myurrrjj.chronicle.core.util.ThumbnailConfig
 import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
+import com.myurrrjj.chronicle.domain.model.IndexingProgress
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.PersonCluster
 import com.myurrrjj.chronicle.domain.repository.FaceRepository
@@ -106,7 +108,7 @@ class GalleryViewModel @Inject constructor(
                             autoPlayVideo = settings.autoPlayVideo
                         ), contentState = contentState.copy(
                             groupedMedia = contentState.groupsFor(targetMode)
-                        ), faceIndexingOptions = settings.faceIndexingOptions
+                        )
                     )
                 }
             }
@@ -277,37 +279,14 @@ class GalleryViewModel @Inject constructor(
 //                regroupMedia(uiState.value.contentState.displayedMediaList, event.viewMode)
             }
 
-            GalleryEvent.OpenFaceIndexingSheet -> {
-                setState { copy(showFaceIndexingSheet = true) }
-            }
-
-            GalleryEvent.DismissFaceIndexingSheet -> {
-                setState { copy(showFaceIndexingSheet = false) }
-            }
-
-            is GalleryEvent.StartFaceIndexing -> {
-                setState { copy(showFaceIndexingSheet = false) }
+            GalleryEvent.StartPeopleSuperBoost -> {
                 viewModelScope.launch {
-                    workOrchestrator.startFaceIndexing(event.options)
+                    workOrchestrator.startSuperBoost(setOf(IndexingPipeline.PEOPLE))
                 }
             }
 
-            GalleryEvent.PauseFaceIndexing -> {
-                viewModelScope.launch { workOrchestrator.pauseFaceIndexing() }
-            }
-
-            GalleryEvent.ResumeFaceIndexing -> {
-                viewModelScope.launch { workOrchestrator.resumeFaceIndexing() }
-            }
-
-            GalleryEvent.ForceStopFaceIndexing -> {
-                viewModelScope.launch { workOrchestrator.forceStopFaceIndexing() }
-            }
-
-            GalleryEvent.ResetFaceIndexing -> {
-                prefetchJob?.cancel()
-                setState { copy(prefetchedMediaId = null, prefetchedBundle = null) }
-                viewModelScope.launch { workOrchestrator.resetFaceIndexing() }
+            GalleryEvent.StopSuperBoost -> {
+                workOrchestrator.stopSuperBoost()
             }
 
             GalleryEvent.OnSettingsClicked -> {
@@ -382,11 +361,15 @@ class GalleryViewModel @Inject constructor(
 
     private fun observeFaceIndexing() {
         viewModelScope.launch {
-            workOrchestrator.faceProgress.distinctUntilChanged { old, new ->
-                old.status == new.status && old.processed == new.processed && old.total == new.total && old.facesFound == new.facesFound && old.message == new.message
-            }.collect { progress ->
-                setState { copy(faceIndexing = progress) }
-            }
+            workOrchestrator.indexing
+                .map {
+                    it[IndexingPipeline.PEOPLE]
+                        ?: IndexingProgress(pipeline = IndexingPipeline.PEOPLE)
+                }
+                .distinctUntilChanged()
+                .collect { progress ->
+                    setState { copy(peopleIndexing = progress) }
+                }
         }
     }
 
@@ -882,8 +865,9 @@ class GalleryViewModel @Inject constructor(
 
             if (!autoStartChecked) {
                 autoStartChecked = true
-                workOrchestrator.reconcileInAppTrickle()
+                workOrchestrator.onAppOpened()
             }
+
 
         } catch (e: CancellationException) {
             throw e

@@ -24,6 +24,7 @@ class SemanticEmbedder @Inject constructor(
     private val engineMutex = Mutex()
     private var engine: EmbeddingEngine? = null
     private var engineThreads: Int? = null
+    private var engineUseGpu: Boolean? = null
     private val normalizedOptions = EmbeddingOptions(normalize = true)
 
     fun isModelReady(): Boolean = SemanticModelConfig.isModelDownloaded(context)
@@ -31,11 +32,11 @@ class SemanticEmbedder @Inject constructor(
     suspend fun embedText(query: String): FloatArray? {
         val cleaned = query.trim()
         if (cleaned.isEmpty()) return null
-        val threads = mlCpuController.currentProfile().maxThreads
-
+        val profile = mlCpuController.currentProfile()
         return engineMutex.withLock {
             mlCpuController.runOnMlThread {
-                val activeEngine = ensureInitializedLocked(threads) ?: return@runOnMlThread null
+                val activeEngine = ensureInitializedLocked(profile.maxThreads, profile.useGpu)
+                    ?: return@runOnMlThread null
                 val prompt = SemanticModelConfig.QUERY_TASK_PREFIX + cleaned
                 try {
                     val raw = activeEngine.computeEmbedding(
@@ -64,11 +65,12 @@ class SemanticEmbedder @Inject constructor(
     suspend fun embedImageBytes(imageBytes: ByteArray): FloatArray? {
         if (imageBytes.isEmpty()) return null
 
-        val threads = mlCpuController.currentProfile().maxThreads
+        val profile = mlCpuController.currentProfile()
 
         return engineMutex.withLock {
             mlCpuController.runOnMlThread {
-                val activeEngine = ensureInitializedLocked(threads) ?: return@runOnMlThread null
+                val activeEngine = ensureInitializedLocked(profile.maxThreads, profile.useGpu)
+                    ?: return@runOnMlThread null
                 try {
                     val raw = activeEngine.computeEmbedding(
                         listOf(InputData.Image(imageBytes)), normalizedOptions
@@ -93,6 +95,7 @@ class SemanticEmbedder @Inject constructor(
                 val current = engine
                 engine = null
                 engineThreads = null
+                engineUseGpu = null
                 if (current != null) {
                     runCatching { current.close() }
                 }
@@ -100,9 +103,9 @@ class SemanticEmbedder @Inject constructor(
         }
     }
 
-    private fun ensureInitializedLocked(threads: Int): EmbeddingEngine? {
+    private fun ensureInitializedLocked(threads: Int, useGpu: Boolean): EmbeddingEngine? {
         val current = engine
-        if (current != null && engineThreads == threads) return current
+        if (current != null && engineThreads == threads && engineUseGpu == useGpu) return current
 
         if (!SemanticModelConfig.isModelDownloaded(context)) {
             return null
@@ -111,30 +114,45 @@ class SemanticEmbedder @Inject constructor(
         if (current != null) {
             engine = null
             engineThreads = null
+            engineUseGpu = null
             runCatching { current.close() }
         }
 
         val modelPath = SemanticModelConfig.modelFile(context).absolutePath
         val cacheDir = File(context.cacheDir, CACHE_DIR_NAME).apply { mkdirs() }.absolutePath
 
-        val created = tryCreateEngine(
-            modelPath = modelPath, cacheDir = cacheDir, threads = threads
-        ) ?: return null
-
+        val created = tryCreateEngine(modelPath, cacheDir, threads, useGpu) ?: return null
         engine = created
         engineThreads = threads
+        engineUseGpu = useGpu
         return created
     }
 
     private fun tryCreateEngine(
-        modelPath: String, cacheDir: String, threads: Int
+        modelPath: String, cacheDir: String, threads: Int, useGpu: Boolean
+    ): EmbeddingEngine? {
+        if (useGpu) {
+            createEngine(modelPath, cacheDir, Backend.GPU(), Backend.GPU())?.let { return it }
+            Log.w(TAG, "GPU backend unavailable, falling back to CPU")
+        }
+        return createEngine(
+            modelPath = modelPath,
+            cacheDir = cacheDir,
+            backend = Backend.CPU(threadCount = threads),
+            visionBackend = Backend.CPU()
+        )
+
+    }
+
+    private fun createEngine(
+        modelPath: String, cacheDir: String, backend: Backend, visionBackend: Backend
     ): EmbeddingEngine? {
         var candidate: EmbeddingEngine? = null
         return try {
             val config = EmbeddingEngineConfig(
                 modelPath = modelPath,
-                backend = Backend.CPU(threadCount = threads),
-                visionBackend = Backend.CPU(),
+                backend = backend,
+                visionBackend = visionBackend,
                 cacheDir = cacheDir
             )
             val created = EmbeddingEngine(config)

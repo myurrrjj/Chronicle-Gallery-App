@@ -1,9 +1,9 @@
 package com.myurrrjj.chronicle.presentation.gallery.contract
 
 import com.myurrrjj.chronicle.core.presentation.mvi.ViewState
-import com.myurrrjj.chronicle.domain.model.FaceIndexingOptions
-import com.myurrrjj.chronicle.domain.model.FaceIndexingProgress
 import com.myurrrjj.chronicle.domain.model.GalleryViewMode
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
+import com.myurrrjj.chronicle.domain.model.IndexingProgress
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.MediaDetailsBundle
 import com.myurrrjj.chronicle.domain.model.PersonCluster
@@ -84,7 +84,6 @@ data class GalleryState(
     val infoSheetState: InfoSheetState = InfoSheetState.Closed,
     val prefetchedMediaId: Long? = null,
     val prefetchedBundle: MediaDetailsBundle? = null,
-    val faceIndexing: FaceIndexingProgress = FaceIndexingProgress(),
-    val faceIndexingOptions: FaceIndexingOptions = FaceIndexingOptions(),
-    val showFaceIndexingSheet: Boolean = false
+    val peopleIndexing: IndexingProgress = IndexingProgress(pipeline = IndexingPipeline.PEOPLE)
+
 ) : ViewState

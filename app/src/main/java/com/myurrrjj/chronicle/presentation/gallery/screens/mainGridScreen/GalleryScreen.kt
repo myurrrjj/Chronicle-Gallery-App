@@ -100,9 +100,9 @@ fun GalleryScreen(
         }
     }
 
-    val faceIndexingState = remember(galleryState) {
+    val peopleIndexingState = remember(galleryState) {
         derivedStateOf(structuralEqualityPolicy()) {
-            galleryState.value.faceIndexing
+            galleryState.value.peopleIndexing
         }
     }
 
@@ -153,24 +153,18 @@ fun GalleryScreen(
     }
     val topBarState = rememberTopAppBarState()
 
-    val keepTopBarPinned =
-        interactionState.selectionMode ||
-                selectionControlsHeightPx > 0
+    val keepTopBarPinned = interactionState.selectionMode || selectionControlsHeightPx > 0
 
     val currentPinState by rememberUpdatedState(
         keepTopBarPinned
     )
 
-    val normalScrollBehaviour =
-        TopAppBarDefaults.enterAlwaysScrollBehavior(
-            state = topBarState,
-            canScroll = { !currentPinState }
-        )
+    val normalScrollBehaviour = TopAppBarDefaults.enterAlwaysScrollBehavior(
+        state = topBarState, canScroll = { !currentPinState })
 
-    val selectionScrollBehaviour =
-        TopAppBarDefaults.pinnedScrollBehavior(
-            state = topBarState
-        )
+    val selectionScrollBehaviour = TopAppBarDefaults.pinnedScrollBehavior(
+        state = topBarState
+    )
 
     val scrollBehaviour = if (keepTopBarPinned) {
         selectionScrollBehaviour
@@ -181,9 +175,7 @@ fun GalleryScreen(
     LaunchedEffect(keepTopBarPinned) {
         if (keepTopBarPinned) {
             animate(
-                initialValue = topBarState.heightOffset,
-                targetValue = 0f,
-                animationSpec = spring(
+                initialValue = topBarState.heightOffset, targetValue = 0f, animationSpec = spring(
                     dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 )
@@ -193,16 +185,11 @@ fun GalleryScreen(
         }
     }
     val mediaCount = when {
-        interactionState.openedAlbum != null ||
-                interactionState.openedPersonCluster != null ->
-            totalSelectableCount
+        interactionState.openedAlbum != null || interactionState.openedPersonCluster != null -> totalSelectableCount
 
-        interactionState.selectedTab == GalleryTab.ALBUMS ->
-            contentState.albums.size
+        interactionState.selectedTab == GalleryTab.ALBUMS -> contentState.albums.size
 
-        interactionState.selectedTab == GalleryTab.OTHERS &&
-                interactionState.othersSelection == OthersSelection.PEOPLE ->
-            contentState.peopleClusters.size
+        interactionState.selectedTab == GalleryTab.OTHERS && interactionState.othersSelection == OthersSelection.PEOPLE -> contentState.peopleClusters.size
 
         else -> totalSelectableCount
     }
@@ -227,12 +214,9 @@ fun GalleryScreen(
             }
 
             ContextCompat.registerReceiver(
-                benchmarkContext,
-                receiver,
-                IntentFilter(
+                benchmarkContext, receiver, IntentFilter(
                     "com.myurrrjj.chronicle.benchmark.CHANGE_VIEW_MODE"
-                ),
-                ContextCompat.RECEIVER_EXPORTED
+                ), ContextCompat.RECEIVER_EXPORTED
             )
 
             onDispose {
@@ -251,14 +235,11 @@ fun GalleryScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             GalleryTopAppBar(
                 selectionMode = interactionState.selectionMode,
-                selectedMediaCount =
-                    interactionState.selectedMediaIds.size,
+                selectedMediaCount = interactionState.selectedMediaIds.size,
                 totalDisplayedCount = totalSelectableCount,
                 mediaCount = mediaCount,
-                isRangeSelectionEnabled =
-                    interactionState.isRangeSelectionEnabled,
-                rangeStartMediaId =
-                    interactionState.rangeStartMediaId,
+                isRangeSelectionEnabled = interactionState.isRangeSelectionEnabled,
+                rangeStartMediaId = interactionState.rangeStartMediaId,
                 scrollBehaviour = scrollBehaviour,
                 onSelectionControlsHeightChanged = { height ->
                     selectionControlsHeightPx = height
@@ -275,8 +256,7 @@ fun GalleryScreen(
 
                 targetState = GalleryCollectionTarget(
                     interactionState.openedAlbum, interactionState.openedPersonCluster
-                ),
-                contentKey = { target ->
+                ), contentKey = { target ->
                     val person = target.person
                     val album = target.album
                     when {
@@ -284,10 +264,8 @@ fun GalleryScreen(
                         album != null -> "album_${album.id}"
                         else -> "gallery"
                     }
-                },
-                transitionSpec = {
-                    val isOpeningDetail =
-                        targetState.album != null || targetState.person != null
+                }, transitionSpec = {
+                    val isOpeningDetail = targetState.album != null || targetState.person != null
 
                     if (isOpeningDetail) {
                         (slideInHorizontally { width -> width } + fadeIn()) togetherWith (slideOutHorizontally { width -> -width } + fadeOut())
@@ -321,7 +299,7 @@ fun GalleryScreen(
                             contentState = contentState,
                             configState = configState,
                             interactionState = interactionState,
-                            faceIndexingState = faceIndexingState,
+                            peopleIndexingState = peopleIndexingState,
                             gridState = gridState,
                             onRequestPermission = onRequestPermission,
                             onEvent = onEvent,
@@ -373,10 +351,4 @@ fun GalleryScreen(
         }
     }
 
-
-
-    GalleryFaceIndexingSheet(
-        galleryState = galleryState,
-        onEvent = onEvent
-    )
 }

@@ -6,6 +6,8 @@ import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
 import com.myurrrjj.chronicle.core.search.PeopleQueryParser
 import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
 import com.myurrrjj.chronicle.core.work.MlExecutionGate
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
+import com.myurrrjj.chronicle.domain.model.IndexingProgress
 import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
 import com.myurrrjj.chronicle.domain.model.PersonCluster
@@ -220,7 +222,10 @@ class SearchViewModel @Inject constructor(
 
     private fun observeFaceIndexingPending() {
         viewModelScope.launch {
-            workOrchestrator.faceProgress.collect { progress ->
+            workOrchestrator.indexing.map {
+                it[IndexingPipeline.PEOPLE]
+                    ?: IndexingProgress(pipeline = IndexingPipeline.PEOPLE)
+            }.collect { progress ->
                 val pending = (progress.total - progress.processed).coerceAtLeast(0)
                 setState {
                     copy(unindexedPhotoCount = pending)
@@ -416,8 +421,10 @@ class SearchViewModel @Inject constructor(
                 workOrchestrator.modelDownloadProgress.map {
                     it.status == ModelDownloadStatus.DOWNLOADED
                 }.distinctUntilChanged(),
-                workOrchestrator.semanticProgress
-            ) { enabled, downloaded, progress ->
+                workOrchestrator.indexing.map {
+                    it[IndexingPipeline.SMART_SEARCH]
+                        ?: IndexingProgress(pipeline = IndexingPipeline.SMART_SEARCH)
+                }) { enabled, downloaded, progress ->
                 (enabled && downloaded) to progress
             }.collect { (active, progress) ->
                 setState {

@@ -22,7 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.myurrrjj.chronicle.domain.model.FaceIndexingProgress
+import com.myurrrjj.chronicle.domain.model.IndexingProgress
 import com.myurrrjj.chronicle.presentation.gallery.components.EmptyStateView
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryUiConfig
@@ -37,14 +37,14 @@ fun SharedTransitionScope.GalleryTabContent(
     contentState: MediaContentState,
     configState: GalleryUiConfig,
     interactionState: InteractionState,
-    faceIndexingState: State<FaceIndexingProgress>,
     gridState: LazyGridState,
     onRequestPermission: () -> Unit,
     onEvent: (GalleryEvent) -> Unit,
     galleryToDetailScope: AnimatedContentScope,
     animatedVisibilityScope: AnimatedContentScope,
     contentBottomPadding: Dp = 0.dp,
-    contentStartPadding: Dp = 0.dp
+    contentStartPadding: Dp = 0.dp,
+    peopleIndexingState: State<IndexingProgress>
 ) {
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -132,7 +132,7 @@ fun SharedTransitionScope.GalleryTabContent(
                                     OthersSelection.PEOPLE -> {
                                 GalleryPeopleContent(
                                     people = contentState.peopleClusters,
-                                    faceIndexingState = faceIndexingState,
+                                    peopleIndexingState = peopleIndexingState,
                                     gridState = gridState,
                                     galleryToDetailScope = galleryToDetailScope,
                                     animatedVisibilityScope = animatedVisibilityScope,

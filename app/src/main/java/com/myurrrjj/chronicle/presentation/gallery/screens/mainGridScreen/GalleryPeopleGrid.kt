@@ -14,8 +14,8 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.myurrrjj.chronicle.core.presentation.indexing.FaceIndexingProgressCard
-import com.myurrrjj.chronicle.domain.model.FaceIndexingProgress
+import com.myurrrjj.chronicle.core.presentation.indexing.PeopleIndexingBanner
+import com.myurrrjj.chronicle.domain.model.IndexingProgress
 import com.myurrrjj.chronicle.domain.model.PersonCluster
 import com.myurrrjj.chronicle.presentation.gallery.components.EmptyStateView
 import com.myurrrjj.chronicle.presentation.gallery.components.PersonClusterCard
@@ -25,7 +25,7 @@ import kotlinx.collections.immutable.ImmutableList
 @Composable
 fun SharedTransitionScope.GalleryPeopleContent(
     people: ImmutableList<PersonCluster>,
-    faceIndexingState: State<FaceIndexingProgress>,
+    peopleIndexingState: State<IndexingProgress>,
     gridState: LazyGridState,
     galleryToDetailScope: AnimatedContentScope,
     animatedVisibilityScope: AnimatedContentScope,
@@ -34,14 +34,14 @@ fun SharedTransitionScope.GalleryPeopleContent(
     onEvent: (GalleryEvent) -> Unit
 ) {
     GalleryPeopleIndexingProgress(
-        faceIndexingState = faceIndexingState,
+        peopleIndexingState = peopleIndexingState,
         contentStartPadding = contentStartPadding,
         onEvent = onEvent
     )
 
     if (people.isEmpty()) {
         GalleryPeopleEmptyState(
-            faceIndexingState = faceIndexingState,
+            peopleIndexingState = peopleIndexingState,
             contentBottomPadding = contentBottomPadding,
             onEvent = onEvent
         )
@@ -61,24 +61,14 @@ fun SharedTransitionScope.GalleryPeopleContent(
 
 @Composable
 private fun GalleryPeopleIndexingProgress(
-    faceIndexingState: State<FaceIndexingProgress>,
+    peopleIndexingState: State<IndexingProgress>,
     contentStartPadding: Dp,
     onEvent: (GalleryEvent) -> Unit
 ) {
-    FaceIndexingProgressCard(
-        progress = faceIndexingState.value,
-        onPause = {
-            onEvent(GalleryEvent.PauseFaceIndexing)
-        },
-        onResume = {
-            onEvent(GalleryEvent.ResumeFaceIndexing)
-        },
-        onForceStop = {
-            onEvent(GalleryEvent.ForceStopFaceIndexing)
-        },
-        onReset = {
-            onEvent(GalleryEvent.ResetFaceIndexing)
-        },
+    PeopleIndexingBanner(
+        progress = peopleIndexingState.value,
+        onIndexNow = { onEvent(GalleryEvent.StartPeopleSuperBoost) },
+        onStop = { onEvent(GalleryEvent.StopSuperBoost) },
         modifier = Modifier
             .padding(start = contentStartPadding + 2.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -87,25 +77,20 @@ private fun GalleryPeopleIndexingProgress(
 
 @Composable
 private fun GalleryPeopleEmptyState(
-    faceIndexingState: State<FaceIndexingProgress>,
+    peopleIndexingState: State<IndexingProgress>,
     contentBottomPadding: Dp,
     onEvent: (GalleryEvent) -> Unit
 ) {
-    val canResume = faceIndexingState.value.canResume
+    val progress = peopleIndexingState.value
+    val pending = progress.pending > 0
 
     EmptyStateView(
         title = "Find People",
-        description = "Chronicle can group your photos by the people in them. " + "It scans on this device, in the background, and you " + "can pause it whenever you need your phone.",
-        buttonText = if (canResume) {
-            "Resume Indexing"
-        } else {
-            "Start Indexing"
-        },
+        description = "Chronicle can group your photos by the people in them. It scans on this device, in the background, and keeps going on its own.",
+        buttonText = if (pending) "Index now" else "Refreshing…",
         onClick = {
-            if (faceIndexingState.value.canResume) {
-                onEvent(GalleryEvent.ResumeFaceIndexing)
-            } else {
-                onEvent(GalleryEvent.OpenFaceIndexingSheet)
+            if (pending) {
+                onEvent(GalleryEvent.StartPeopleSuperBoost)
             }
         },
         modifier = Modifier.padding(top = 64.dp),

@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.milliseconds
 
 @Singleton
 class MlExecutionGate @Inject constructor(
@@ -32,11 +33,12 @@ class MlExecutionGate @Inject constructor(
     private val _isThermallyThrottled = MutableStateFlow(false)
     val isThermallyThrottled = _isThermallyThrottled.asStateFlow()
 
+    private val _preemptRequested = MutableStateFlow(false)
+
     private val activeSearchCount = AtomicInteger(0)
 
     private val _isSearchActive = MutableStateFlow(false)
     val isSearchActive: StateFlow<Boolean> = _isSearchActive.asStateFlow()
-
 
     init {
         if (Build.VERSION.SDK_INT >= 29) {
@@ -55,8 +57,17 @@ class MlExecutionGate @Inject constructor(
         _isGridScrolling.value = scrolling
     }
 
+    fun requestPreempt() {
+        _preemptRequested.value = true
+    }
+
+    fun clearPreempt() {
+        _preemptRequested.value = false
+    }
+
     fun shouldPauseBackgroundWork(): Boolean =
-        _isGridScrolling.value || _isSearchActive.value || _isThermallyThrottled.value
+        _isGridScrolling.value || _isSearchActive.value || _isThermallyThrottled.value || _preemptRequested.value
+
 
     suspend fun <T> withForegroundSearch(block: suspend () -> T): T {
         if (activeSearchCount.incrementAndGet() == 1) {
@@ -67,7 +78,6 @@ class MlExecutionGate @Inject constructor(
         } finally {
             if (activeSearchCount.decrementAndGet() == 0) {
                 _isSearchActive.value = false
-
             }
         }
     }
@@ -91,7 +101,7 @@ class MlExecutionGate @Inject constructor(
                 _isHeavyMlActive.value || _isThermallyThrottled.value -> 1_000L
                 else -> 150L
             }
-            delay(pauseMs)
+            delay(pauseMs.milliseconds)
         }
     }
 }

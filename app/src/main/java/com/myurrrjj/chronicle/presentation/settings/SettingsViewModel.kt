@@ -3,6 +3,9 @@ package com.myurrrjj.chronicle.presentation.settings
 import androidx.lifecycle.viewModelScope
 import com.myurrrjj.chronicle.core.presentation.mvi.BaseViewModel
 import com.myurrrjj.chronicle.core.work.GalleryWorkOrchestrator
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
+import com.myurrrjj.chronicle.domain.model.IndexingPreferences
+import com.myurrrjj.chronicle.domain.model.IndexingProgress
 import com.myurrrjj.chronicle.domain.model.ModelDownloadStatus
 import com.myurrrjj.chronicle.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,9 +23,11 @@ class SettingsViewModel @Inject constructor(
 
     init {
         observeSettings()
-        observeFaceIndexing()
+        observeIndexing()
         observeModelDownload()
-        observeSemanticIndexing()
+        observeHistory()
+        observeSuperBoost()
+
     }
 
     override fun createInitialState(): SettingsState = SettingsState()
@@ -51,65 +56,23 @@ class SettingsViewModel @Inject constructor(
                 setEffect { SettingsEffect.DismissSheet }
             }
 
-            SettingsEvent.OpenFaceIndexingSheet -> {
-                setState { copy(showFaceIndexingSheet = true) }
+            is SettingsEvent.TogglePauseOnLowBattery -> updateIndexing {
+                it.copy(pauseOnLowBattery = event.isEnabled)
             }
 
-            SettingsEvent.DismissFaceIndexingSheet -> {
-                setState { copy(showFaceIndexingSheet = false) }
+            is SettingsEvent.TogglePauseOnLowStorage -> updateIndexing {
+                it.copy(pauseOnLowStorage = event.isEnabled)
             }
 
-            is SettingsEvent.StartFaceIndexing -> {
-                setState { copy(showFaceIndexingSheet = false) }
-                viewModelScope.launch {
-                    workOrchestrator.startFaceIndexing(event.options)
-                }
+            is SettingsEvent.ToggleBoostWhileCharging -> updateIndexing {
+                it.copy(boostWhileCharging = event.isEnabled)
             }
 
-            is SettingsEvent.ChangeFaceIndexingOptions -> {
-                viewModelScope.launch {
-                    workOrchestrator.updateFaceIndexingOptions(event.options)
-                }
-            }
 
-            SettingsEvent.PauseFaceIndexing -> {
-                viewModelScope.launch { workOrchestrator.pauseFaceIndexing() }
-            }
+            is SettingsEvent.ToggleSemanticSearch -> toggleSemanticSearch(event.isEnabled)
 
-            SettingsEvent.ResumeFaceIndexing -> {
-                viewModelScope.launch { workOrchestrator.resumeFaceIndexing() }
-            }
-
-            SettingsEvent.ForceStopFaceIndexing -> {
-                viewModelScope.launch { workOrchestrator.forceStopFaceIndexing() }
-            }
-
-            SettingsEvent.ResetFaceIndexing -> {
-                viewModelScope.launch { workOrchestrator.resetFaceIndexing() }
-            }
-
-            is SettingsEvent.ToggleSemanticSearch -> {
-                if (!event.isEnabled) {
-                    viewModelScope.launch {
-                        settingsRepository.setSemanticSearchEnabled(false)
-                        workOrchestrator.pauseSemanticIndexing()
-                    }
-                } else if (uiState.value.modelDownload.status == ModelDownloadStatus.DOWNLOADED) {
-                    viewModelScope.launch {
-                        settingsRepository.setSemanticSearchEnabled(true)
-                        workOrchestrator.startSemanticIndexing()
-                    }
-                } else {
-                    setState { copy(showSemanticSheet = true) }
-                }
-            }
-
-            SettingsEvent.DismissSemanticSheet -> {
-                setState { copy(showSemanticSheet = false) }
-            }
 
             SettingsEvent.DownloadSemanticModel -> {
-                setState { copy(showSemanticSheet = false) }
                 viewModelScope.launch {
                     settingsRepository.setSemanticSearchEnabled(true)
                     settingsRepository.setSemanticStartPending(true)
@@ -126,12 +89,6 @@ class SettingsViewModel @Inject constructor(
                 }
             }
 
-            is SettingsEvent.ToggleBoostCpuWhileCharging -> {
-                viewModelScope.launch {
-                    settingsRepository.setBoostCpuWhileCharging(event.isEnabled)
-                }
-            }
-
 
             SettingsEvent.CancelModelDownload -> {
                 viewModelScope.launch {
@@ -141,27 +98,59 @@ class SettingsViewModel @Inject constructor(
                 }
             }
 
-            SettingsEvent.PauseSemanticIndexing -> {
-                viewModelScope.launch { workOrchestrator.pauseSemanticIndexing() }
-            }
-
-            SettingsEvent.ResumeSemanticIndexing -> {
-                viewModelScope.launch { workOrchestrator.resumeSemanticIndexing() }
-            }
-
-            SettingsEvent.ReindexSemantic -> {
+            is SettingsEvent.OpenSheet -> setState { copy(sheet = event.sheet) }
+            SettingsEvent.DismissSheet -> setState { copy(sheet = SettingsSheet.NONE) }
+            is SettingsEvent.StartSuperBoost -> {
                 viewModelScope.launch {
-                    workOrchestrator.resetSemanticIndexing()
-                    workOrchestrator.startSemanticIndexing()
+                    workOrchestrator.startSuperBoost(event.pipelines)
+                    setState { copy(sheet = SettingsSheet.NONE) }
                 }
             }
 
-            SettingsEvent.DeleteSemanticData -> {
-                viewModelScope.launch {
-                    settingsRepository.setSemanticSearchEnabled(false)
-                    settingsRepository.setSemanticStartPending(false)
-                    workOrchestrator.deleteSemanticModelAndIndex()
-                }
+            SettingsEvent.StopSuperBoost -> workOrchestrator.stopSuperBoost()
+
+            SettingsEvent.ResetPeopleIndex -> {
+                viewModelScope.launch { workOrchestrator.resetPeopleIndex() }
+            }
+
+            SettingsEvent.ReindexSmartSearch -> {
+                viewModelScope.launch { workOrchestrator.reindexSmartSearch() }
+            }
+
+            SettingsEvent.DeleteSmartSearchData -> {
+                viewModelScope.launch { workOrchestrator.deleteSmartSearchData() }
+            }
+
+            SettingsEvent.ClearHistory -> {
+                viewModelScope.launch { workOrchestrator.clearHistory() }
+            }
+
+
+        }
+    }
+
+    private fun updateIndexing(transform: (IndexingPreferences) -> IndexingPreferences) {
+        viewModelScope.launch {
+            workOrchestrator.updateIndexingPreferences(transform(uiState.value.appSettings.indexing))
+        }
+    }
+
+    private fun toggleSemanticSearch(enabled: Boolean) {
+        viewModelScope.launch {
+            if (!enabled) {
+                settingsRepository.setSemanticSearchEnabled(false)
+                workOrchestrator.ensurePeriodicIndexing()
+                return@launch
+            }
+            if (uiState.value.modelDownload.status == ModelDownloadStatus.DOWNLOADED) {
+                settingsRepository.setSemanticSearchEnabled(true)
+                workOrchestrator.onSmartSearchEnabled()
+            } else {
+                settingsRepository.setSemanticSearchEnabled(true)
+                settingsRepository.setSemanticStartPending(true)
+                workOrchestrator.startModelDownload(
+                    settingsRepository.settings.first().semanticDownloadWifiOnly
+                )
             }
         }
     }
@@ -182,10 +171,18 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    private fun observeFaceIndexing() {
+    private fun observeIndexing() {
         viewModelScope.launch {
-            workOrchestrator.faceProgress.collect { progress ->
-                setState { copy(faceIndexing = progress) }
+            workOrchestrator.indexing.collect { progressByPipeline ->
+                setState {
+                    copy(
+                        people = progressByPipeline[IndexingPipeline.PEOPLE] ?: IndexingProgress(
+                            pipeline = IndexingPipeline.PEOPLE
+                        ),
+                        smartSearch = progressByPipeline[IndexingPipeline.SMART_SEARCH]
+                            ?: IndexingProgress(pipeline = IndexingPipeline.SMART_SEARCH)
+                    )
+                }
             }
         }
     }
@@ -198,12 +195,20 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-
-    private fun observeSemanticIndexing() {
+    private fun observeHistory() {
         viewModelScope.launch {
-            workOrchestrator.semanticProgress.collect { progress ->
-                setState { copy(semanticIndexing = progress) }
+            workOrchestrator.history.collect { runs ->
+                setState { copy(history = runs) }
             }
         }
     }
+
+    private fun observeSuperBoost() {
+        viewModelScope.launch {
+            workOrchestrator.superBoost.collect { pipelines ->
+                setState { copy(superBoost = pipelines) }
+            }
+        }
+    }
+
 }

@@ -1,121 +1,101 @@
 package com.myurrrjj.chronicle.worker
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
-import android.content.pm.ServiceInfo
-import android.os.Build
-import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
-import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import com.myurrrjj.chronicle.R
+import com.myurrrjj.chronicle.core.ml.MlCpuController
 import com.myurrrjj.chronicle.core.work.MlExecutionGate
 import com.myurrrjj.chronicle.core.work.runner.FaceIndexingRunner
 import com.myurrrjj.chronicle.core.work.runner.RunnerOutcome
 import com.myurrrjj.chronicle.core.work.runner.SemanticIndexingRunner
-import com.myurrrjj.chronicle.domain.repository.SettingsRepository
+import com.myurrrjj.chronicle.domain.model.IndexingPipeline
+import com.myurrrjj.chronicle.domain.model.IndexingTrigger
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @HiltWorker
 class HeavyMlLaneWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted params: WorkerParameters,
     private val gate: MlExecutionGate,
+    private val mlCpuController: MlCpuController,
     private val faceIndexingRunner: FaceIndexingRunner,
-    private val semanticIndexingRunner: SemanticIndexingRunner,
-    private val settingsRepository: SettingsRepository
+    private val semanticIndexingRunner: SemanticIndexingRunner
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun getForegroundInfo(): ForegroundInfo =
-        createForegroundInfo("Starting on-device indexing…", 0, 0)
-
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val runFaces = inputData.getBoolean(KEY_RUN_FACES, false)
-        val runSemantic = inputData.getBoolean(KEY_RUN_SEMANTIC, false)
-        val triggerSource = inputData.getString(KEY_TRIGGER_SOURCE) ?: "Manual"
+        val pipelines = readPipelines()
+        val trigger = readTrigger()
 
-        if (!runFaces && !runSemantic) {
+        if (pipelines.isEmpty()) return@withContext Result.success()
+
+        if (trigger == IndexingTrigger.SUPER_BOOST) {
+            if (mlCpuController.superBoost.value.isEmpty()) return@withContext Result.success()
+        } else if (gate.isHeavyMlActive.value) {
             return@withContext Result.success()
         }
-        if (gate.isHeavyMlActive.value) {
-            return@withContext Result.success()
-        }
 
-        gate.withHeavyMlLock {
-            val outcomes = mutableListOf<RunnerOutcome>()
+        try {
+            gate.withHeavyMlLock {
+                var outcome = RunnerOutcome.SUCCESS
 
-            if (runFaces) {
-                outcomes.add(
-                    faceIndexingRunner.run(
+                if (IndexingPipeline.PEOPLE in pipelines) {
+                    val faceOutcome = faceIndexingRunner.run(
                         runAttemptCount = runAttemptCount,
+                        trigger = trigger,
                         onProgressNotification = { _, _, _ -> }
                     )
-                )
-            }
+                    outcome = worse(outcome, faceOutcome)
+                }
 
-            if (runSemantic) {
-                val outcome = semanticIndexingRunner.run(
-                    runAttemptCount = runAttemptCount,
-                    onProgressNotification = { _, _, _ -> }
-                )
-                outcomes.add(outcome)
-                if (triggerSource != "Manual") {
-                    val stamp = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
-                    settingsRepository.appendSemanticAutoRunLog("$stamp | $triggerSource | ${outcome.name}")
+                if (IndexingPipeline.SMART_SEARCH in pipelines) {
+                    val semanticOutcome = semanticIndexingRunner.run(
+                        runAttemptCount = runAttemptCount,
+                        trigger = trigger,
+                        onProgressNotification = { _, _, _ -> }
+                    )
+                    outcome = worse(outcome, semanticOutcome)
+                }
+
+                when (outcome) {
+                    RunnerOutcome.FAILURE ->
+                        if (trigger == IndexingTrigger.SUPER_BOOST) Result.failure() else Result.success()
+
+                    RunnerOutcome.RETRY -> Result.retry()
+                    RunnerOutcome.SUCCESS -> Result.success()
                 }
             }
-
-            when {
-                outcomes.any { it == RunnerOutcome.FAILURE } -> Result.failure()
-                outcomes.any { it == RunnerOutcome.RETRY } -> Result.retry()
-                else -> Result.success()
+        } finally {
+            if (trigger == IndexingTrigger.SUPER_BOOST) {
+                mlCpuController.clearSuperBoost()
+                gate.clearPreempt()
             }
         }
     }
 
-    private fun createForegroundInfo(text: String, processed: Int, total: Int): ForegroundInfo {
-        val manager =
-            appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "On-Device AI Indexing",
-                NotificationManager.IMPORTANCE_LOW
-            )
-        )
+    private fun readPipelines(): Set<IndexingPipeline> {
+        val raw = inputData.getString(KEY_PIPELINES) ?: return emptySet()
+        return raw.split(",")
+            .mapNotNull { name -> IndexingPipeline.entries.firstOrNull { it.name == name } }
+            .toSet()
+    }
 
-        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
-            .setContentTitle("Chronicle: On-Device AI").setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome).setOngoing(true).setOnlyAlertOnce(true)
+    private fun readTrigger(): IndexingTrigger {
+        val raw = inputData.getString(KEY_TRIGGER) ?: return IndexingTrigger.PERIODIC
+        return IndexingTrigger.entries.firstOrNull { it.name == raw } ?: IndexingTrigger.PERIODIC
+    }
 
-        if (total > 0) builder.setProgress(total, processed, false)
-        else builder.setProgress(0, 0, true)
-
-        val notification = builder.build()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            ForegroundInfo(NOTIFICATION_ID, notification)
-        }
+    private fun worse(a: RunnerOutcome, b: RunnerOutcome): RunnerOutcome = when {
+        a == RunnerOutcome.FAILURE || b == RunnerOutcome.FAILURE -> RunnerOutcome.FAILURE
+        a == RunnerOutcome.RETRY || b == RunnerOutcome.RETRY -> RunnerOutcome.RETRY
+        else -> RunnerOutcome.SUCCESS
     }
 
     companion object {
-        const val KEY_RUN_FACES = "run_faces"
-        const val KEY_RUN_SEMANTIC = "run_semantic"
-        const val KEY_TRIGGER_SOURCE = "trigger_source"
-        private const val CHANNEL_ID = "heavy_ml_channel"
-        private const val NOTIFICATION_ID = 1001
+        const val KEY_PIPELINES = "pipelines"
+        const val KEY_TRIGGER = "trigger"
     }
 }
