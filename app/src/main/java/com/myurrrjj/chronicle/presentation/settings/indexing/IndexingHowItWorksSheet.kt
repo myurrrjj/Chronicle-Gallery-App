@@ -50,10 +50,12 @@ fun IndexingHowItWorksSheet(onDismiss: () -> Unit) {
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
-        Column(Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

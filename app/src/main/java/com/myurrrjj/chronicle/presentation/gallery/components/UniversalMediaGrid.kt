@@ -74,7 +74,8 @@ fun UniversalMediaGrid(
     openedAlbumCoverId: Long? = null,
     rangeStartMediaId: Long? = null,
     onScrollStateChanged: (Boolean) -> Unit = {},
-    matchedTimestamps: ImmutableMap<Long, Long> = persistentMapOf()
+    matchedTimestamps: ImmutableMap<Long, Long> = persistentMapOf(),
+    showGroupHeaders: Boolean = true
 ) {
     val spacing = 2.dp
     val sidePadding = 2.dp
@@ -130,8 +131,7 @@ fun UniversalMediaGrid(
     }
 
     LaunchedEffect(gridState) {
-        snapshotFlow { gridState.isScrollInProgress }
-            .collect { scrolling ->
+        snapshotFlow { gridState.isScrollInProgress }.collect { scrolling ->
                 onScrollStateChanged(scrolling)
             }
     }
@@ -167,7 +167,8 @@ fun UniversalMediaGrid(
     }
 
 
-    val groupingReady = remember(groupedMedia, currentViewMode) {
+    val groupingReady = remember(groupedMedia, currentViewMode, showGroupHeaders) {
+        if (!showGroupHeaders) return@remember groupedMedia.isNotEmpty()
         val expectedKeyLength = when (currentViewMode) {
             GalleryViewMode.DAY -> 10
             GalleryViewMode.MONTH -> 7
@@ -206,29 +207,32 @@ fun UniversalMediaGrid(
             )) {
         groupedMedia.forEach { (groupKey, mediaItems) ->
             if (mediaItems.isNotEmpty()) {
-                item(
-                    key = "header_$groupKey",
-                    span = { GridItemSpan(maxLineSpan) },
-                    contentType = "media_header"
-                ) {
-                    val firstTimestamp = mediaItems.first().dateAdded
-                    val headerText = remember(
-                        groupKey, currentViewMode, firstTimestamp
+                if (showGroupHeaders) {
+                    item(
+                        key = "header_$groupKey",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = "media_header"
                     ) {
-                        currentViewMode.formatHeader(firstTimestamp)
-                    }
+                        val firstTimestamp = mediaItems.first().dateAdded
+                        val headerText = remember(
+                            groupKey, currentViewMode, firstTimestamp
+                        ) {
+                            currentViewMode.formatHeader(firstTimestamp)
+                        }
 
-                    MediaGroupHeader(
-                        title = headerText,
-                        mediaCount = mediaItems.size,
-                        viewMode = currentViewMode,
-                        modifier = timelineItemAnimation(
-                            isMicroCell = isMicroCell,
-                            placementAnimationsEnabled = placementAnimationsEnabled
+                        MediaGroupHeader(
+                            title = headerText,
+                            mediaCount = mediaItems.size,
+                            viewMode = currentViewMode,
+                            modifier = timelineItemAnimation(
+                                isMicroCell = isMicroCell,
+                                placementAnimationsEnabled = placementAnimationsEnabled
+                            )
                         )
-                    )
+                    }
                 }
                 items(
+
                     count = mediaItems.size,
                     contentType = { index -> if (mediaItems[index].isVideo) "video" else "photo" },
                     key = { index -> mediaItems[index].id }) { index ->

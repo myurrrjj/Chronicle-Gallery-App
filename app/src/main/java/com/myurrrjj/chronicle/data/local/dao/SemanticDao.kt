@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import com.myurrrjj.chronicle.data.local.entity.SemanticEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
 import com.myurrrjj.chronicle.data.local.projection.SemanticStamp
+import com.myurrrjj.chronicle.data.local.projection.SemanticVectorRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -68,6 +69,32 @@ interface SemanticDao {
     suspend fun getEmbeddingsForMediaIds(
         modelVersion: Int, mediaIds: List<Long>
     ): List<SemanticEmbeddingEntity>
+
+    @Query(
+        """
+        SELECT mediaId, timestampMs, embeddingFp16
+        FROM semantic_embeddings
+        WHERE modelVersion = :modelVersion
+          AND (mediaId > :lastMediaId OR (mediaId = :lastMediaId AND timestampMs > :lastTimestampMs))
+        ORDER BY mediaId ASC, timestampMs ASC
+        LIMIT :pageSize
+        """
+    )
+    suspend fun getVectorPage(
+        modelVersion: Int, lastMediaId: Long, lastTimestampMs: Long, pageSize: Int
+    ): List<SemanticVectorRow>
+
+    @Query(
+        """
+        SELECT mediaId, timestampMs, embeddingFp16
+        FROM semantic_embeddings
+        WHERE modelVersion = :modelVersion AND mediaId IN (:mediaIds)
+        """
+    )
+    suspend fun getVectorRowsForMediaIds(
+        modelVersion: Int, mediaIds: List<Long>
+    ): List<SemanticVectorRow>
+
 
     @Query("DELETE FROM semantic_embeddings")
     suspend fun clearAllEmbeddings()

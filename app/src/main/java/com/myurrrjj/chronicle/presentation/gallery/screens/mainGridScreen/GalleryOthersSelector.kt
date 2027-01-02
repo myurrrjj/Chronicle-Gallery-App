@@ -51,9 +51,11 @@ fun GalleryOthersSelector(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        BoxWithConstraints(Modifier
-            .widthIn(max = 400.dp)
-            .fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .widthIn(max = 400.dp)
+                .fillMaxWidth()
+        ) {
             val entries = OthersSelection.entries
             val gap = ButtonGroupDefaults.ConnectedSpaceBetween
             val labelStyle =

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.milliseconds
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
@@ -68,14 +69,18 @@ class SearchViewModel @Inject constructor(
     )
 
     private data class SearchMatch(
-        val input: SearchInput, val ids: Set<Long>, val timestamps: Map<Long, Long>
+        val input: SearchInput,
+        val ids: List<Long>,
+        val timestamps: Map<Long, Long>,
+        val chronological: Boolean
     )
 
     private data class ResolvedSearch(
         val input: SearchInput,
         val sourceMedia: List<MediaAsset>,
         val media: List<MediaAsset>,
-        val timestamps: Map<Long, Long>
+        val timestamps: Map<Long, Long>,
+        val chronological: Boolean
     )
 
     init {
@@ -117,6 +122,8 @@ class SearchViewModel @Inject constructor(
                         query = "",
                         selectedClusterIds = persistentSetOf(),
                         exclusiveOnly = false,
+                        rankedResults = persistentListOf(),
+                        isRelevanceOrdered = false,
                         isExclusiveActive = false,
                         hasActivePeopleFilter = false,
                         ambiguousMatches = persistentListOf(),
@@ -209,6 +216,12 @@ class SearchViewModel @Inject constructor(
                 if (prunedSelected != selectedClusterIdsFlow.value) {
                     selectedClusterIdsFlow.value = prunedSelected
                 }
+                val prunedDisambiguations =
+                    disambiguationsFlow.value.filterValues { it in validIds }
+                if (prunedDisambiguations != disambiguationsFlow.value) {
+                    disambiguationsFlow.value = prunedDisambiguations
+                    setState { copy(disambiguations = prunedDisambiguations.toImmutableMap()) }
+                }
 
                 setState {
                     copy(
@@ -223,8 +236,7 @@ class SearchViewModel @Inject constructor(
     private fun observeFaceIndexingPending() {
         viewModelScope.launch {
             workOrchestrator.indexing.map {
-                it[IndexingPipeline.PEOPLE]
-                    ?: IndexingProgress(pipeline = IndexingPipeline.PEOPLE)
+                it[IndexingPipeline.PEOPLE] ?: IndexingProgress(pipeline = IndexingPipeline.PEOPLE)
             }.collect { progress ->
                 val pending = (progress.total - progress.processed).coerceAtLeast(0)
                 setState {
@@ -254,6 +266,8 @@ class SearchViewModel @Inject constructor(
                 )
             }
 
+            var lastDelayedQuery: String? = null
+
             val matchedIds: Flow<SearchMatch?> = combine(
                 searchInputFlow, searchRepository.observeIndexChanges()
             ) { input, _ ->
@@ -261,12 +275,14 @@ class SearchViewModel @Inject constructor(
             }.transformLatest { input ->
 
                 emit(null)
-
                 val hasNoInput = input.query.isBlank() && input.selectedClusterIds.isEmpty()
                 if (hasNoInput) {
+                    lastDelayedQuery = null
                     setState {
                         copy(
                             groupedResults = persistentMapOf(),
+                            rankedResults = persistentListOf(),
+                            isRelevanceOrdered = false,
                             matchedTimestamps = persistentMapOf(),
                             ambiguousMatches = persistentListOf(),
                             hasActivePeopleFilter = false,
@@ -278,8 +294,11 @@ class SearchViewModel @Inject constructor(
                     return@transformLatest
                 }
 
-                if (input.query.isNotBlank()) {
-                    delay(250L)
+                setState { copy(isSearching = true, searchError = null) }
+                val queryChanged = input.query != lastDelayedQuery
+                lastDelayedQuery = input.query
+                if (queryChanged && input.query.isNotBlank()) {
+                    delay(250L.milliseconds)
                 }
 
                 val parsed = PeopleQueryParser.parse(
@@ -328,12 +347,19 @@ class SearchViewModel @Inject constructor(
 
                 try {
                     val items = searchRepository.searchMedia(request)
-                    val ids = items.map { it.mediaId }.toSet()
+                    val ids = items.map { it.mediaId }
                     val timestamps = items.mapNotNull { item ->
                         item.matchedTimestampMs?.let { item.mediaId to it }
                     }.toMap()
 
-                    emit(SearchMatch(input, ids, timestamps))
+                    emit(
+                        SearchMatch(
+                            input = input,
+                            ids = ids,
+                            timestamps = timestamps,
+                            chronological = request.rawQuery.isBlank() && request.hasPeopleFilter
+                        )
+                    )
 
                 } catch (e: CancellationException) {
                     throw e
@@ -356,16 +382,17 @@ class SearchViewModel @Inject constructor(
             ) { match, media ->
                 match to media
             }.mapLatest { (match, media) ->
-
                 if (match == null) {
                     null
                 } else {
                     withContext(Dispatchers.Default) {
+                        val byId = media.associateBy { it.id }
                         ResolvedSearch(
                             input = match.input,
                             sourceMedia = media,
-                            media = media.filter { it.id in match.ids },
-                            timestamps = match.timestamps
+                            media = match.ids.mapNotNull { byId[it] },
+                            timestamps = match.timestamps,
+                            chronological = match.chronological
                         )
                     }
                 }
@@ -375,26 +402,41 @@ class SearchViewModel @Inject constructor(
                 .distinctUntilChanged()) { result, viewMode ->
                 result to viewMode
             }.collectLatest { (result, viewMode) ->
-
                 if (result == null) return@collectLatest
-
                 try {
-                    val grouped = withContext(Dispatchers.Default) {
-                        groupMediaUseCase(result.media, viewMode)
+                    val ranked = withContext(Dispatchers.Default) {
+                        if (result.chronological) result.media.sortedByDescending { it.dateAdded }
+                        else result.media
                     }
 
                     if (result.input.query != searchQueryFlow.value || result.input.selectedClusterIds != selectedClusterIdsFlow.value || result.input.exclusiveOnly != exclusiveOnlyFlow.value || result.sourceMedia !== mediaFlow.value || viewMode != uiState.value.currentViewMode) {
                         return@collectLatest
                     }
+                    if (result.chronological) {
+                        val grouped = withContext(Dispatchers.Default) {
+                            groupMediaUseCase(ranked, viewMode)
+                        }
+                        setState {
+                            copy(
+                                groupedResults = grouped,
+                                rankedResults = persistentListOf(),
+                                isRelevanceOrdered = false,
+                                isSearching = false,
+                                matchedTimestamps = result.timestamps.toImmutableMap()
+                            )
+                        }
 
-                    setState {
-                        copy(
-                            groupedResults = grouped,
-                            isSearching = false,
-                            matchedTimestamps = result.timestamps.toImmutableMap()
-                        )
+                    } else {
+                        setState {
+                            copy(
+                                groupedResults = persistentMapOf(),
+                                rankedResults = ranked.toImmutableList(),
+                                isRelevanceOrdered = true,
+                                isSearching = false,
+                                matchedTimestamps = result.timestamps.toImmutableMap()
+                            )
+                        }
                     }
-
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -403,7 +445,7 @@ class SearchViewModel @Inject constructor(
                     setState {
                         copy(
                             groupedResults = persistentMapOf(),
-                            matchedTimestamps = persistentMapOf(),
+                            rankedResults = persistentListOf(),
                             isSearching = false,
                             searchError = "Couldn't display search results."
                         )

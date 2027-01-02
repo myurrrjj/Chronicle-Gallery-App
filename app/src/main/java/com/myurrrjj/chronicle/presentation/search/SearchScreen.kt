@@ -96,12 +96,14 @@ import com.myurrrjj.chronicle.domain.model.PersonCluster
 import com.myurrrjj.chronicle.presentation.gallery.GalleryViewModel
 import com.myurrrjj.chronicle.presentation.gallery.components.UniversalMediaGrid
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
+import com.myurrrjj.chronicle.presentation.search.contract.SearchDisplayState
 import com.myurrrjj.chronicle.presentation.search.contract.SearchEffect
 import com.myurrrjj.chronicle.presentation.search.contract.SearchEvent
 import com.myurrrjj.chronicle.presentation.search.contract.SearchState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -133,16 +135,14 @@ fun SearchScreen(
         viewModel.effect.collect { effect ->
             when (effect) {
                 is SearchEffect.NavigateToDetail -> {
-                    val results = viewModel.uiState.value
-                        .groupedResults.values.flatten()
-
+                    val state = viewModel.uiState.value
+                    val results = if (state.isRelevanceOrdered) state.rankedResults
+                    else state.groupedResults.values.flatten()
                     galleryViewModel.setEvent(
                         GalleryEvent.SetSearchMediaList(results)
                     )
-
                     onNavigateToDetail(
-                        effect.mediaId,
-                        effect.initialSeekMs
+                        effect.mediaId, effect.initialSeekMs
                     )
                 }
 
@@ -188,15 +188,12 @@ private fun ActiveSearchContent(
 ) {
     val cache = remember {
         LazyLayoutCacheWindow(
-            aheadFraction = 0.25f,
-            behindFraction = 0.10f
+            aheadFraction = 0.25f, behindFraction = 0.10f
         )
     }
     val gridState = rememberLazyGridState(cacheWindow = cache)
-    val canClear = state.query.isNotEmpty() ||
-            state.selectedClusterIds.isNotEmpty()
-    val idle = state.query.isBlank() &&
-            state.selectedClusterIds.isEmpty()
+    val canClear = state.query.isNotEmpty() || state.selectedClusterIds.isNotEmpty()
+    val idle = state.query.isBlank() && state.selectedClusterIds.isEmpty()
     val colors = MaterialTheme.colorScheme
     val radius by animateDpAsState(
         targetValue = if (canClear) 18.dp else 28.dp,
@@ -205,41 +202,28 @@ private fun ActiveSearchContent(
     )
 
     SearchBar(
-        modifier = Modifier.fillMaxWidth(),
-        expanded = true,
-        onExpandedChange = {
+        modifier = Modifier.fillMaxWidth(), expanded = true, onExpandedChange = {
             if (!it) onNavigateBack()
-        },
-        colors = SearchBarDefaults.colors(
-            containerColor = colors.surface,
-            dividerColor = Color.Transparent
-        ),
-        inputField = {
+        }, colors = SearchBarDefaults.colors(
+            containerColor = colors.surface, dividerColor = Color.Transparent
+        ), inputField = {
             SearchBarDefaults.InputField(
-                query = state.query,
-                onQueryChange = {
+                query = state.query, onQueryChange = {
                     onEvent(SearchEvent.OnQueryChanged(it))
-                },
-                onSearch = {},
-                expanded = true,
-                onExpandedChange = {
+                }, onSearch = {}, expanded = true, onExpandedChange = {
                     if (!it) onNavigateBack()
-                },
-                modifier = Modifier
+                }, modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .background(
-                        color = colors.surfaceContainerHigh,
-                        shape = RoundedCornerShape(radius)
-                    ),
-                placeholder = {
+                        color = colors.surfaceContainerHigh, shape = RoundedCornerShape(radius)
+                    ), placeholder = {
                     Text(
                         text = "Search people, photos, videos, dates...",
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                },
-                leadingIcon = {
+                }, leadingIcon = {
                     IconButton(
                         onClick = onNavigateBack
                     ) {
@@ -248,17 +232,14 @@ private fun ActiveSearchContent(
                             contentDescription = "Back"
                         )
                     }
-                },
-                trailingIcon = {
+                }, trailingIcon = {
                     if (canClear) {
                         IconButton(
                             onClick = {
                                 onEvent(SearchEvent.ClearSearch)
-                            }
-                        ) {
+                            }) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear"
+                                imageVector = Icons.Rounded.Close, contentDescription = "Clear"
                             )
                         }
                     } else {
@@ -268,10 +249,8 @@ private fun ActiveSearchContent(
                             tint = colors.primary
                         )
                     }
-                }
-            )
-        }
-    ) {
+                })
+        }) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -292,8 +271,7 @@ private fun ActiveSearchContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SearchFilters(
-                        state = state,
-                        onEvent = onEvent
+                        state = state, onEvent = onEvent
                     )
                 }
 
@@ -312,7 +290,11 @@ private fun ActiveSearchContent(
                         )
                     } else {
                         UniversalMediaGrid(
-                            groupedMedia = state.groupedResults,
+                            groupedMedia = if (state.isRelevanceOrdered) {
+                                persistentMapOf("results" to state.rankedResults)
+                            } else {
+                                state.groupedResults
+                            },
                             currentViewMode = state.currentViewMode,
                             gridState = gridState,
                             selectionMode = false,
@@ -329,42 +311,32 @@ private fun ActiveSearchContent(
                             tabAnimatedVisibilityScope = animatedVisibilityScope,
                             albumAnimatedVisibilityScope = animatedVisibilityScope,
                             matchedTimestamps = state.matchedTimestamps,
-                            onScrollStateChanged = onScrollStateChanged
+                            onScrollStateChanged = onScrollStateChanged,
+                            showGroupHeaders = !state.isRelevanceOrdered
                         )
 
-                        if (
-                            idle &&
-                            state.groupedResults.isEmpty() &&
-                            !state.isSearching
-                        ) {
+
+                        if (state.displayState == SearchDisplayState.IDLE) {
                             SearchMessage(
                                 icon = if (state.isSemanticActive) {
                                     Icons.Rounded.AutoAwesome
                                 } else {
                                     Icons.Rounded.Search
-                                },
-                                title = "Search your library",
-                                body = when {
-                                    state.isSemanticActive ->
-                                        "Describe a scene, like “a blue umbrella in the mountains”."
+                                }, title = "Search your library", body = when {
+                                    state.isSemanticActive -> "Describe a scene, like “a blue umbrella in the mountains”."
 
-                                    state.namedPeople.isNotEmpty() ->
-                                        "Pick a person above or search by date, file name or folder."
+                                    state.namedPeople.isNotEmpty() -> "Pick a person above or search by date, file name or folder."
 
-                                    else ->
-                                        "Try a date, file name or folder."
+                                    else -> "Try a date, file name or folder."
                                 }
                             )
                         }
 
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = !idle &&
-                                    !state.isSearching &&
-                                    state.groupedResults.isEmpty(),
+                            visible = state.displayState == SearchDisplayState.EMPTY,
                             enter = fadeIn(
                                 tween(
-                                    durationMillis = 180,
-                                    delayMillis = 400
+                                    durationMillis = 180, delayMillis = 400
                                 )
                             ),
                             exit = fadeOut(tween(80))
@@ -405,14 +377,12 @@ private fun ActiveSearchContent(
 
 @Composable
 private fun SearchFilters(
-    state: SearchState,
-    onEvent: (SearchEvent) -> Unit
+    state: SearchState, onEvent: (SearchEvent) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     if (state.isIndexing) {
         SearchNotice(
-            icon = Icons.Rounded.Sync,
-            text = "Updating search index..."
+            icon = Icons.Rounded.Sync, text = "Updating search index..."
         ) {
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth()
@@ -420,18 +390,14 @@ private fun SearchFilters(
         }
     } else if (state.indexingError != null) {
         SearchNotice(
-            icon = Icons.Rounded.ErrorOutline,
-            text = state.indexingError,
-            error = true
+            icon = Icons.Rounded.ErrorOutline, text = state.indexingError, error = true
         ) {
             TextButton(
                 onClick = {
                     onEvent(SearchEvent.RetryIndexing)
-                }
-            ) {
+                }) {
                 Text(
-                    text = "Retry",
-                    color = colors.onErrorContainer
+                    text = "Retry", color = colors.onErrorContainer
                 )
             }
         }
@@ -448,8 +414,7 @@ private fun SearchFilters(
             },
             onToggleOnly = {
                 onEvent(SearchEvent.ToggleExclusiveOnly)
-            }
-        )
+            })
     }
 
     if (state.ambiguousMatches.isNotEmpty()) {
@@ -460,14 +425,10 @@ private fun SearchFilters(
                 onEvent(
                     SearchEvent.SelectDisambiguation(name, id)
                 )
-            }
-        )
+            })
     }
 
-    if (
-        state.hasActivePeopleFilter &&
-        state.unindexedPhotoCount > 0
-    ) {
+    if (state.hasActivePeopleFilter && state.unindexedPhotoCount > 0) {
         SearchNotice(
             icon = Icons.Rounded.Face,
             text = "${state.unindexedPhotoCount} items haven't been scanned for faces yet"
@@ -476,11 +437,7 @@ private fun SearchFilters(
 
     val index = state.semanticIndexing
 
-    if (
-        state.isSemanticActive &&
-        index.total > 0 &&
-        index.pending > 0
-    ) {
+    if (state.isSemanticActive && index.total > 0 && index.pending > 0) {
         val progress = animateFloatAsState(
             targetValue = index.progressFraction,
             animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -505,10 +462,7 @@ private fun SearchFilters(
 
 @Composable
 private fun SearchNotice(
-    icon: ImageVector,
-    text: String,
-    error: Boolean = false,
-    content: @Composable () -> Unit = {}
+    icon: ImageVector, text: String, error: Boolean = false, content: @Composable () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
 
@@ -530,10 +484,8 @@ private fun SearchNotice(
     ) {
         Column(
             modifier = Modifier.padding(
-                horizontal = 14.dp,
-                vertical = 10.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontal = 14.dp, vertical = 10.dp
+            ), verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -550,8 +502,7 @@ private fun SearchNotice(
                     }
                 )
                 Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodySmall
+                    text = text, style = MaterialTheme.typography.bodySmall
                 )
             }
             content()
@@ -569,39 +520,28 @@ private fun PeopleChipsRow(
     onToggleOnly: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically
     ) {
         if (showOnlyToggle) {
             Box(
                 modifier = Modifier.padding(start = 12.dp)
             ) {
                 SearchChip(
-                    label = "Only",
-                    selected = onlySelected,
-                    onClick = onToggleOnly
+                    label = "Only", selected = onlySelected, onClick = onToggleOnly
                 )
             }
         }
         LazyRow(
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(
-                start = if (showOnlyToggle) 8.dp else 12.dp,
-                end = 12.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.weight(1f), contentPadding = PaddingValues(
+                start = if (showOnlyToggle) 8.dp else 12.dp, end = 12.dp
+            ), horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(
-                items = people,
-                key = { it.id }
-            ) { person ->
+                items = people, key = { it.id }) { person ->
                 SearchChip(
-                    label = person.name,
-                    selected = person.id in selectedIds,
-                    onClick = {
+                    label = person.name, selected = person.id in selectedIds, onClick = {
                         onTogglePerson(person.id)
-                    },
-                    person = person
+                    }, person = person
                 )
             }
         }
@@ -615,8 +555,7 @@ private fun HomonymDisambiguationSection(
     onSelect: (String, Long?) -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         for (match in matches) {
             key(match.normalizedName) {
@@ -636,9 +575,7 @@ private fun HomonymDisambiguationSection(
                         text = "Which ${match.displayName}?",
                         modifier = Modifier
                             .padding(
-                                start = 14.dp,
-                                end = 14.dp,
-                                bottom = 4.dp
+                                start = 14.dp, end = 14.dp, bottom = 4.dp
                             )
                             .semantics { heading() },
                         style = MaterialTheme.typography.titleSmall,
@@ -648,37 +585,29 @@ private fun HomonymDisambiguationSection(
                     LazyRow(
                         contentPadding = PaddingValues(
                             horizontal = 10.dp
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ), horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item(
                             key = "all_${match.normalizedName}"
                         ) {
                             SearchChip(
-                                label = "All",
-                                selected = chosenId == null,
-                                onClick = {
+                                label = "All", selected = chosenId == null, onClick = {
                                     onSelect(
-                                        match.normalizedName,
-                                        null
+                                        match.normalizedName, null
                                     )
-                                }
-                            )
+                                })
                         }
 
                         items(
-                            items = match.candidates,
-                            key = {
+                            items = match.candidates, key = {
                                 "${match.normalizedName}_${it.id}"
-                            }
-                        ) { person ->
+                            }) { person ->
                             SearchChip(
                                 label = "${person.name} (${person.mediaCount})",
                                 selected = chosenId == person.id,
                                 onClick = {
                                     onSelect(
-                                        match.normalizedName,
-                                        person.id
+                                        match.normalizedName, person.id
                                     )
                                 },
                                 person = person
@@ -693,10 +622,7 @@ private fun HomonymDisambiguationSection(
 
 @Composable
 private fun SearchChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    person: PersonCluster? = null
+    label: String, selected: Boolean, onClick: () -> Unit, person: PersonCluster? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -712,9 +638,7 @@ private fun SearchChip(
             colors.primaryContainer
         } else {
             colors.surfaceContainerHigh
-        },
-        animationSpec = motion.fastEffectsSpec(),
-        label = "Chip color"
+        }, animationSpec = motion.fastEffectsSpec(), label = "Chip color"
     )
 
     Surface(
@@ -731,10 +655,7 @@ private fun SearchChip(
     ) {
         Row(
             modifier = Modifier.padding(
-                start = if (person == null) 16.dp else 8.dp,
-                end = 14.dp,
-                top = 8.dp,
-                bottom = 8.dp
+                start = if (person == null) 16.dp else 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp
             ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -771,18 +692,14 @@ private fun PersonChipAvatar(
     }
 
     val file = remember(
-        person.coverMediaId,
-        person.coverFaceIndex,
-        person.coverEmbeddingId
+        person.coverMediaId, person.coverFaceIndex, person.coverEmbeddingId
     ) {
         val mediaId = person.coverMediaId
         val faceIndex = person.coverFaceIndex
 
         if (mediaId != null && faceIndex != null) {
             locator.existingCropFile(
-                mediaId = mediaId,
-                faceIndex = faceIndex,
-                embeddingId = person.coverEmbeddingId
+                mediaId = mediaId, faceIndex = faceIndex, embeddingId = person.coverEmbeddingId
             )
         } else {
             null
@@ -795,17 +712,12 @@ private fun PersonChipAvatar(
 
     if (file != null) {
         val request = remember(file.absolutePath) {
-            ImageRequest.Builder(context)
-                .data(file)
-                .size(ThumbnailSizes.FACE_CROP_PX)
+            ImageRequest.Builder(context).data(file).size(ThumbnailSizes.FACE_CROP_PX)
                 .memoryCacheKey(
                     ThumbnailSizes.faceCacheKey(
-                        file.absolutePath,
-                        ThumbnailSizes.FACE_CROP_PX
+                        file.absolutePath, ThumbnailSizes.FACE_CROP_PX
                     )
-                )
-                .crossfade(false)
-                .build()
+                ).crossfade(false).build()
         }
 
         AsyncImage(
@@ -818,8 +730,7 @@ private fun PersonChipAvatar(
         Box(
             modifier = avatar.background(
                 MaterialTheme.colorScheme.secondaryContainer
-            ),
-            contentAlignment = Alignment.Center
+            ), contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.Person,
@@ -857,10 +768,8 @@ private fun SearchMessage(
                         colors.errorContainer
                     } else {
                         colors.primaryContainer
-                    },
-                    shape = MaterialShapes.Cookie9Sided.toShape()
-                ),
-            contentAlignment = Alignment.Center
+                    }, shape = MaterialShapes.Cookie9Sided.toShape()
+                ), contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
@@ -883,14 +792,11 @@ private fun SearchMessage(
         )
 
         Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (error) {
+            text = body, style = MaterialTheme.typography.bodyMedium, color = if (error) {
                 colors.error
             } else {
                 colors.onSurfaceVariant
-            },
-            textAlign = TextAlign.Center
+            }, textAlign = TextAlign.Center
         )
 
         extra()
@@ -902,17 +808,13 @@ private fun IndexingOverlay(
     progress: Float
 ) {
     val animated = animateFloatAsState(
-        targetValue = progress,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "IndexingProgressAnimation"
+        targetValue = progress, animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow
+        ), label = "IndexingProgressAnimation"
     )
 
     Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
+        modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center
     ) {
         SearchMessage(
             icon = Icons.Rounded.AutoAwesome,
@@ -925,8 +827,7 @@ private fun IndexingOverlay(
                     .fillMaxWidth()
                     .semantics {
                         contentDescription = "Indexing"
-                    }
-            )
+                    })
         }
     }
 }

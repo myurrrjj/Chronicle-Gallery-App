@@ -3,15 +3,14 @@ package com.myurrrjj.chronicle.core.search
 import com.myurrrjj.chronicle.core.ml.SemanticModelConfig
 import com.myurrrjj.chronicle.core.ml.SemanticVectorCodec
 import com.myurrrjj.chronicle.data.local.dao.SemanticDao
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import com.myurrrjj.chronicle.data.local.projection.SemanticVectorRow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import javax.inject.Inject
 import javax.inject.Singleton
 
 data class SemanticHit(
-    val mediaId: Long,
-    val bestTimestampMs: Long,
-    val score: Float
+    val mediaId: Long, val bestTimestampMs: Long, val score: Float
 )
 
 @Singleton
@@ -19,63 +18,76 @@ class SemanticVectorStore @Inject constructor(
     private val semanticDao: SemanticDao
 ) {
 
-    private data class VectorEntry(
-        val mediaId: Long,
-        val timestampMs: Long,
-        val vector: FloatArray
-    )
-
-    private val lock = Mutex()
-    private var entries: List<VectorEntry> = emptyList()
-    private var loadedCount = -1
-    private var loadedStamp = -1L
-
     suspend fun search(
         queryVector: FloatArray,
-        topK: Int = 100,
-        minScore: Float = 0.22f
+        eligibleMediaIds: Set<Long>? = null,
+        topK: Int = SemanticMatchPolicy.TOP_K,
+        minScore: Float = SemanticMatchPolicy.MIN_SCORE,
+        relativeGuard: Boolean = true
     ): List<SemanticHit> {
-        val snapshot = loadEntries()
-        if (snapshot.isEmpty()) return emptyList()
+        if (eligibleMediaIds != null && eligibleMediaIds.isEmpty()) return emptyList()
         val best = HashMap<Long, SemanticHit>()
-        for (entry in snapshot) {
-            val score = SemanticVectorCodec.dotProduct(queryVector, entry.vector)
-            if (!score.isFinite()) continue
-            if (score < minScore) continue
-
-            val current = best[entry.mediaId]
-            if (current == null || score > current.score) {
-                best[entry.mediaId] = SemanticHit(
-                    mediaId = entry.mediaId,
-                    bestTimestampMs = entry.timestampMs,
-                    score = score
+        if (eligibleMediaIds != null && eligibleMediaIds.size <= TARGETED_ELIGIBLE_LIMIT) {
+            for (chunk in eligibleMediaIds.chunked(IN_CHUNK_SIZE)) {
+                currentCoroutineContext().ensureActive()
+                val rows = semanticDao.getVectorRowsForMediaIds(MODEL_VERSION, chunk)
+                for (row in rows) consider(row, queryVector, minScore, best)
+            }
+        } else {
+            var lastMediaId = Long.MIN_VALUE
+            var lastTimestampMs = Long.MIN_VALUE
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val page = semanticDao.getVectorPage(
+                    modelVersion = MODEL_VERSION,
+                    lastMediaId = lastMediaId,
+                    lastTimestampMs = lastTimestampMs,
+                    pageSize = PAGE_SIZE
                 )
+                if (page.isEmpty()) break
+
+                for (row in page) {
+                    if (eligibleMediaIds != null && row.mediaId !in eligibleMediaIds) continue
+                    consider(row, queryVector, minScore, best)
+                }
+
+                val last = page.last()
+                lastMediaId = last.mediaId
+                lastTimestampMs = last.timestampMs
+                if (page.size < PAGE_SIZE) break
             }
         }
 
-        return best.values.sortedByDescending { it.score }.take(topK)
+        return SemanticMatchPolicy.select(
+            candidates = best.values.toList(),
+            minScore = minScore,
+            topK = topK,
+            relativeGuard = relativeGuard
+        )
     }
 
-    suspend fun clear() = lock.withLock {
-        entries = emptyList()
-        loadedCount = -1
-        loadedStamp = -1L
+    fun clear() = Unit
+
+    private fun consider(
+        row: SemanticVectorRow,
+        queryVector: FloatArray,
+        minScore: Float,
+        best: MutableMap<Long, SemanticHit>
+    ) {
+        val vector = SemanticVectorCodec.decodeChecked(row.embeddingFp16) ?: return
+        val score = SemanticVectorCodec.dotProduct(queryVector, vector)
+        if (!score.isFinite() || score < minScore) return
+
+        val current = best[row.mediaId]
+        if (current == null || score > current.score || (score == current.score && row.timestampMs < current.bestTimestampMs)) {
+            best[row.mediaId] = SemanticHit(row.mediaId, row.timestampMs, score)
+        }
     }
 
-    private suspend fun loadEntries(): List<VectorEntry> = lock.withLock {
-
-        val stamp = semanticDao.getEmbeddingStamp(SemanticModelConfig.MODEL_VERSION)
-        if (stamp.count == loadedCount && stamp.lastProcessedAt == loadedStamp) return entries
-
-        entries =
-            semanticDao.getAllEmbeddings(SemanticModelConfig.MODEL_VERSION).mapNotNull { row ->
-                val vector = SemanticVectorCodec.decodeChecked(row.embeddingFp16)
-                    ?: return@mapNotNull null
-                VectorEntry(row.mediaId, row.timestampMs, vector)
-            }
-
-        loadedCount = stamp.count
-        loadedStamp = stamp.lastProcessedAt
-        entries
+    private companion object {
+        val MODEL_VERSION = SemanticModelConfig.MODEL_VERSION
+        const val PAGE_SIZE = 128
+        const val TARGETED_ELIGIBLE_LIMIT = 500
+        const val IN_CHUNK_SIZE = 500
     }
 }

@@ -16,6 +16,8 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 
+enum class SearchDisplayState { IDLE, SEARCHING, RESULTS, EMPTY, ERROR }
+
 data class SearchState(
     val query: String = "",
     val isSearching: Boolean = false,
@@ -25,6 +27,8 @@ data class SearchState(
     val searchError: String? = null,
     val indexingError: String? = null,
     val groupedResults: ImmutableMap<String, ImmutableList<MediaAsset>> = persistentMapOf(),
+    val rankedResults: ImmutableList<MediaAsset> = persistentListOf(),
+    val isRelevanceOrdered: Boolean = false,
     val namedPeople: ImmutableList<PersonCluster> = persistentListOf(),
     val selectedClusterIds: ImmutableSet<Long> = persistentSetOf(),
     val exclusiveOnly: Boolean = false,
@@ -36,7 +40,17 @@ data class SearchState(
     val matchedTimestamps: ImmutableMap<Long, Long> = persistentMapOf(),
     val isSemanticActive: Boolean = false,
     val semanticIndexing: IndexingProgress = IndexingProgress(pipeline = IndexingPipeline.SMART_SEARCH)
-) : ViewState
+) : ViewState {
+    val displayState: SearchDisplayState
+        get() = when {
+            searchError != null -> SearchDisplayState.ERROR
+            query.isBlank() && !hasActivePeopleFilter -> SearchDisplayState.IDLE
+            isSearching -> SearchDisplayState.SEARCHING
+            rankedResults.isNotEmpty() || groupedResults.isNotEmpty() -> SearchDisplayState.RESULTS
+            else -> SearchDisplayState.EMPTY
+        }
+}
+
 
 sealed class SearchEvent : ViewEvent {
     data class OnQueryChanged(val query: String) : SearchEvent()

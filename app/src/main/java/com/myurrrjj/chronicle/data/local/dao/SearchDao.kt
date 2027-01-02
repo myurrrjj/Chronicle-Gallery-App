@@ -13,14 +13,18 @@ interface SearchDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(indices: List<SearchIndexEntity>)
 
-    @Query("SELECT mediaId FROM search_index WHERE search_index MATCH :matchQuery")
+    @Query(
+        "SELECT mediaId FROM search_index WHERE search_index MATCH :matchQuery ORDER BY mediaId DESC"
+    )
     suspend fun searchMediaIds(matchQuery: String): List<Long>
+
 
     @Query("DELETE FROM search_index")
     suspend fun clearIndex()
 
     @Query("SELECT COUNT(*) FROM search_index")
     suspend fun indexedCount(): Int
+
 
     @Query("SELECT * FROM search_index_fingerprints")
     suspend fun getAllFingerprints(): List<SearchIndexFingerprintEntity>

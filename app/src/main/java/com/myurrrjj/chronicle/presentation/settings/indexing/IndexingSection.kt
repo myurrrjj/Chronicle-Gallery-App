@@ -173,17 +173,17 @@ fun IndexingSection(
                                 "Re-index everything",
                                 Icons.Rounded.Refresh
                             ) {
-                            pendingConfirm = ConfirmAction(
-                                title = "Re-index Smart Search?",
-                                message = "Everything Smart Search has read is deleted and read again from the start. Your photos are not touched.",
-                                onConfirm = onReindexSmartSearch
-                            )
+                                pendingConfirm = ConfirmAction(
+                                    title = "Re-index Smart Search?",
+                                    message = "Everything Smart Search has read is deleted and read again from the start. Your photos are not touched.",
+                                    onConfirm = onReindexSmartSearch
+                                )
                             }, PipelineAction("Delete model and data", Icons.Rounded.Delete) {
-                            pendingConfirm = ConfirmAction(
-                                title = "Delete the model and its data?",
-                                message = "This removes the 388 MB model and everything Smart Search has read. You can download it again later.",
-                                onConfirm = onDeleteSmartSearch
-                            )
+                                pendingConfirm = ConfirmAction(
+                                    title = "Delete the model and its data?",
+                                    message = "This removes the 388 MB model and everything Smart Search has read. You can download it again later.",
+                                    onConfirm = onDeleteSmartSearch
+                                )
                             })
                     )
 

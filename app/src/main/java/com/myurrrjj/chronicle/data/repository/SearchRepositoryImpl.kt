@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,6 +47,13 @@ class SearchRepositoryImpl @Inject constructor(
 ) : SearchRepository {
 
     private val syncMutex = Mutex()
+
+    private data class CachedQueryVector(
+        val query: String, val generation: Long, val vector: FloatArray
+    )
+
+    private val cacheMutex = Mutex()
+    private var cachedQueryVector: CachedQueryVector? = null
 
     override suspend fun syncSearchIndex(
         mediaList: List<MediaAsset>, favouriteIds: Set<Long>
@@ -166,7 +174,7 @@ class SearchRepositoryImpl @Inject constructor(
         if (request.isSoftCommonWordMatch) {
             val peopleIds = resolvePeopleMediaIds(request)
             val lexicalIds = searchMediaIds(request.rawQuery)
-            val semantic = semanticHits(request.rawQuery, semanticActive)
+            val semantic = semanticHits(request.rawQuery, semanticActive, null)
             val fused = fuse(lexicalIds, semantic)
             val peopleItems = peopleIds.map { SearchResultItem(it) }
             return@withContext (fused + peopleItems).distinctBy { it.mediaId }
@@ -175,7 +183,7 @@ class SearchRepositoryImpl @Inject constructor(
         if (!request.hasPeopleFilter) {
             if (textQuery.isBlank()) return@withContext emptyList()
             val lexicalIds = searchMediaIds(textQuery)
-            val semantic = semanticHits(textQuery, semanticActive)
+            val semantic = semanticHits(textQuery, semanticActive, null)
             return@withContext fuse(lexicalIds, semantic)
         }
 
@@ -190,10 +198,10 @@ class SearchRepositoryImpl @Inject constructor(
         }
 
         val lexicalIds = searchMediaIds(request.residualText).filter { it in peopleIds }
-        val semantic =
-            semanticHits(request.residualText, semanticActive).filter { it.mediaId in peopleIds }
+        val semantic = semanticHits(request.residualText, semanticActive, peopleIds)
         fuse(lexicalIds, semantic)
     }
+
 
     override suspend fun searchMediaIds(request: PeopleSearchRequest): List<Long> =
         searchMedia(request).map { it.mediaId }
@@ -201,11 +209,29 @@ class SearchRepositoryImpl @Inject constructor(
     private suspend fun isSemanticReady(): Boolean =
         semanticEmbedder.isModelReady() && settingsRepository.settings.first().semanticSearchEnabled
 
-    private suspend fun semanticHits(query: String, active: Boolean): List<SemanticHit> {
+    private suspend fun semanticHits(
+        query: String, active: Boolean, eligibleMediaIds: Set<Long>?
+    ): List<SemanticHit> {
         if (!active) return emptyList()
-        val vector = semanticEmbedder.embedText(query) ?: return emptyList()
-        return semanticVectorStore.search(vector)
+        val vector = queryVector(query) ?: return emptyList()
+        return semanticVectorStore.search(vector, eligibleMediaIds = eligibleMediaIds)
     }
+
+    private suspend fun queryVector(query: String): FloatArray? {
+        val generation = settingsRepository.settings.first().semanticGeneration
+        cacheMutex.withLock {
+            val cached = cachedQueryVector
+            if (cached != null && cached.query == query && cached.generation == generation) {
+                return cached.vector
+            }
+        }
+        val vector = semanticEmbedder.embedText(query) ?: return null
+        cacheMutex.withLock {
+            cachedQueryVector = CachedQueryVector(query, generation, vector)
+        }
+        return vector
+    }
+
 
     private fun fuse(
         lexicalIds: List<Long>, semantic: List<SemanticHit>
@@ -224,20 +250,35 @@ class SearchRepositoryImpl @Inject constructor(
 
         return scores.entries.sortedByDescending { it.value }.map { entry ->
             SearchResultItem(
-                mediaId = entry.key,
-                matchedTimestampMs = timestamps[entry.key]?.takeIf { it > 0L })
+                mediaId = entry.key, matchedTimestampMs = timestamps[entry.key]?.takeIf { it > 0L })
         }
     }
 
     override fun observeIndexChanges(): Flow<Unit> {
-        return database.invalidationTracker.createFlow(
+        val structural = database.invalidationTracker.createFlow(
             "search_index_fingerprints",
             "face_clusters",
-            "media_person",
-            "semantic_embeddings",
-            "semantic_processing_status"
+            "media_person"
         ).map { }
+
+        val semantic = database.invalidationTracker.createFlow("semantic_embeddings")
+            .map { }
+            .throttleEmissions(SEMANTIC_INVALIDATION_THROTTLE_MS)
+
+        return merge(structural, semantic)
     }
+
+    private fun Flow<Unit>.throttleEmissions(periodMs: Long): Flow<Unit> = flow {
+        var lastEmitNanos = Long.MIN_VALUE
+        collect {
+            val now = System.nanoTime()
+            if (lastEmitNanos == Long.MIN_VALUE || now - lastEmitNanos >= periodMs * 1_000_000L) {
+                lastEmitNanos = now
+                emit(Unit)
+            }
+        }
+    }
+
 
     private suspend fun resolvePeopleMediaIds(request: PeopleSearchRequest): Set<Long> {
         if (request.requiredGroups.isEmpty()) {
@@ -419,6 +460,7 @@ class SearchRepositoryImpl @Inject constructor(
 
         const val FNV_OFFSET_BASIS = -3750763034362895579L
         const val FNV_PRIME = 1099511628211L
+        const val SEMANTIC_INVALIDATION_THROTTLE_MS = 3_000L
 
         val QUERY_TOKEN_REGEX = Regex(
             """(?<![\p{L}\p{N}])(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}/[0-9]{4})(?![\p{L}\p{N}])|[\p{L}\p{N}]+"""

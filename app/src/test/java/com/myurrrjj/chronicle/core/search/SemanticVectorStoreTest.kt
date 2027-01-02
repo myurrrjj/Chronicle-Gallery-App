@@ -6,6 +6,7 @@ import com.myurrrjj.chronicle.data.local.dao.SemanticDao
 import com.myurrrjj.chronicle.data.local.entity.SemanticEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
 import com.myurrrjj.chronicle.data.local.projection.SemanticStamp
+import com.myurrrjj.chronicle.data.local.projection.SemanticVectorRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
@@ -30,6 +31,34 @@ class SemanticVectorStoreTest {
             }
         }
 
+        override suspend fun getVectorPage(
+            modelVersion: Int,
+            lastMediaId: Long,
+            lastTimestampMs: Long,
+            pageSize: Int
+        ): List<SemanticVectorRow> {
+            return embeddings
+                .filter { it.modelVersion == modelVersion }
+                .filter {
+                    it.mediaId > lastMediaId ||
+                            (it.mediaId == lastMediaId && it.timestampMs > lastTimestampMs)
+                }
+                .sortedWith(compareBy({ it.mediaId }, { it.timestampMs }))
+                .take(pageSize)
+                .map { SemanticVectorRow(it.mediaId, it.timestampMs, it.embeddingFp16) }
+        }
+
+        override suspend fun getVectorRowsForMediaIds(
+            modelVersion: Int,
+            mediaIds: List<Long>
+        ): List<SemanticVectorRow> {
+            val idSet = mediaIds.toSet()
+            return embeddings
+                .filter { it.modelVersion == modelVersion && it.mediaId in idSet }
+                .map { SemanticVectorRow(it.mediaId, it.timestampMs, it.embeddingFp16) }
+        }
+
+
         override suspend fun upsertStatuses(statuses: List<SemanticProcessingStatusEntity>) {
             for (item in statuses) {
                 this.statuses.removeAll { it.mediaId == item.mediaId }
@@ -49,6 +78,13 @@ class SemanticVectorStoreTest {
 
         override suspend fun getProcessedMediaIds(modelVersion: Int): List<Long> {
             return statuses.filter { it.modelVersion == modelVersion }.map { it.mediaId }
+        }
+
+        override suspend fun getEmbeddingTimestamps(
+            mediaId: Long,
+            modelVersion: Int
+        ): List<Long> {
+            return emptyList<Long>()
         }
 
         override fun observeProcessedCount(modelVersion: Int): Flow<Int> = emptyFlow()
@@ -185,4 +221,63 @@ class SemanticVectorStoreTest {
         assertEquals(0L, hits.getValue(20L).bestTimestampMs)
         assertEquals(5_000L, hits.getValue(21L).bestTimestampMs)
     }
+
+    @Test
+    fun emptyEligibleSetSkipsTheScan() = runBlocking {
+        val dao = FakeSemanticDao(
+            listOf(entity(mediaId = 1L, vector = unitCandidateWithScore(0.90f)))
+        )
+        val store = SemanticVectorStore(dao)
+
+        val hits = store.search(queryVector = unitQuery(), eligibleMediaIds = emptySet())
+
+        assertTrue(hits.isEmpty())
+    }
+
+    @Test
+    fun eligibleItemBelowTopKCutStillSurvives() = runBlocking {
+        val dao = FakeSemanticDao(
+            (1L..150L).map { entity(mediaId = it, vector = unitCandidateWithScore(0.90f)) } +
+                    entity(mediaId = 500L, vector = unitCandidateWithScore(0.40f))
+        )
+        val store = SemanticVectorStore(dao)
+
+        val hits = store.search(queryVector = unitQuery(), eligibleMediaIds = setOf(500L))
+
+        assertEquals(listOf(500L), hits.map { it.mediaId })
+    }
+
+    @Test
+    fun videoFramesAcrossPagesKeepEarliestTimestampOnTie() = runBlocking {
+        val dao = FakeSemanticDao(
+            (0 until 300).flatMap { index ->
+                listOf(
+                    entity(
+                        mediaId = index.toLong() + 1L,
+                        timestampMs = 0L,
+                        vector = unitCandidateWithScore(0.10f)
+                    ),
+                    entity(
+                        mediaId = index.toLong() + 1L,
+                        timestampMs = 5_000L,
+                        vector = unitCandidateWithScore(0.60f)
+                    ),
+                    entity(
+                        mediaId = index.toLong() + 1L,
+                        timestampMs = 1_000L,
+                        vector = unitCandidateWithScore(0.60f)
+                    )
+                )
+            }
+        )
+        val store = SemanticVectorStore(dao)
+
+        val hits = store.search(queryVector = unitQuery(), topK = 300)
+            .associateBy { it.mediaId }
+
+        assertEquals(300, hits.size)
+        assertEquals(1_000L, hits.getValue(1L).bestTimestampMs)
+        assertEquals(1_000L, hits.getValue(300L).bestTimestampMs)
+    }
+
 }
