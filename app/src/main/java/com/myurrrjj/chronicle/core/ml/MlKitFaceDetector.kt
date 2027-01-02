@@ -7,7 +7,9 @@ import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import com.google.mlkit.vision.face.FaceLandmark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -28,8 +30,7 @@ class MlKitFaceDetector @Inject constructor() {
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
             .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
-            .setMinFaceSize(0.03f)
-            .build()
+            .setMinFaceSize(0.03f).build()
 
         FaceDetection.getClient(options)
     }
@@ -39,13 +40,17 @@ class MlKitFaceDetector @Inject constructor() {
     }
 
     suspend fun detectFacesWithDiagnostics(
-        bitmap: Bitmap,
-        includeQualityMetrics: Boolean = false
+        bitmap: Bitmap, includeQualityMetrics: Boolean = false
     ): List<FaceDetectionDiagnostic> {
         return try {
             val image = InputImage.fromBitmap(bitmap, 0)
-            val rawFaces = faceDetector.process(image).await()
-
+            val task = faceDetector.process(image)
+            val rawFaces = try {
+                task.await()
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) { runCatching { task.await() } }
+                throw e
+            }
             rawFaces.map { face ->
                 val landmarkCount = ALIGNMENT_LANDMARKS.count { face.getLandmark(it) != null }
                 val reasons = validationReasons(face, landmarkCount)
@@ -115,8 +120,7 @@ class MlKitFaceDetector @Inject constructor() {
             val rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE)?.position
             if (leftEye != null && rightEye != null) {
                 val eyeDistance = hypot(
-                    (leftEye.x - rightEye.x).toDouble(),
-                    (leftEye.y - rightEye.y).toDouble()
+                    (leftEye.x - rightEye.x).toDouble(), (leftEye.y - rightEye.y).toDouble()
                 ).toFloat()
                 val eyeDistanceRatio = eyeDistance / maxOf(width, height).toFloat()
                 if (eyeDistanceRatio !in 0.12f..0.85f) {
