@@ -205,7 +205,7 @@ private fun ActiveSearchContent(
     )
 
     SearchBar(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxWidth(),
         expanded = true,
         onExpandedChange = {
             if (!it) onNavigateBack()
