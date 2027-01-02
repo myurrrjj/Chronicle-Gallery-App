@@ -1,6 +1,5 @@
 package com.myurrrjj.chronicle.presentation.navigation
 
-//import androidx.hilt.navigation.compose.hiltViewModel
 import android.Manifest
 import android.app.Activity
 import android.os.Build
@@ -49,7 +48,6 @@ import com.myurrrjj.chronicle.presentation.settings.SettingsScreen
 import com.myurrrjj.chronicle.trial.DirtyTestScreen
 import com.myurrrjj.chronicle.trial.EmbeddingBenchmarkScreen
 
-//import com.myurrrjj.chronicle.trial.EmbeddingBenchmarkScreen
 
 @Suppress("EffectKeys")
 @OptIn(ExperimentalSharedTransitionApi::class)

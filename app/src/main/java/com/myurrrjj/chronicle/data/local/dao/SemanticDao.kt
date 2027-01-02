@@ -45,6 +45,10 @@ interface SemanticDao {
     @Query("SELECT mediaId FROM semantic_processing_status WHERE modelVersion = :modelVersion")
     suspend fun getProcessedMediaIds(modelVersion: Int): List<Long>
 
+    @Query("SELECT timestampMs FROM semantic_embeddings WHERE mediaId = :mediaId AND modelVersion = :modelVersion")
+    suspend fun getEmbeddingTimestamps(mediaId: Long, modelVersion: Int): List<Long>
+
+
     @Query("SELECT COUNT(*) FROM semantic_processing_status WHERE modelVersion = :modelVersion")
     fun observeProcessedCount(modelVersion: Int): Flow<Int>
 

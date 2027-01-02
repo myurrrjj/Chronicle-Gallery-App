@@ -4,8 +4,8 @@ import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,25 +20,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.ViewDay
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -53,8 +59,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -126,8 +138,8 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val settingsList = remember(state.appSettings) {
-        listOf(
+    val (autoPlay, seekDuration, galleryMode) = remember(state.appSettings) {
+        Triple(
             SettingItem.Toggle(
                 title = "Auto-Play Videos",
                 subtitle = "Play videos automatically when swiping through the gallery",
@@ -165,300 +177,358 @@ fun SettingsScreen(
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+    MaterialTheme(motionScheme = MotionScheme.expressive()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }, navigationIcon = {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back"
+                            )
+                        }
+                    }, colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
                     )
-                }, navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                }, colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
                 )
-            )
-        }, containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-        AnimatedContent(
-            targetState = state.isLoading,
-            label = "SettingsContent",
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) { isLoading ->
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    item(key = "indexing") {
-                        IndexingSection(
-                            people = state.people,
-                            smartSearch = state.smartSearch,
-                            modelDownload = state.modelDownload,
-                            semanticSearchEnabled = state.appSettings.semanticSearchEnabled,
-                            wifiOnly = state.appSettings.semanticDownloadWifiOnly,
-                            preferences = state.appSettings.indexing,
-                            superBoost = state.superBoost,
-                            onToggleSemanticSearch = {
-                                viewModel.setEvent(SettingsEvent.ToggleSemanticSearch(it))
-                            },
-                            onDownloadModel = {
-                                viewModel.setEvent(SettingsEvent.DownloadSemanticModel)
-                            },
-                            onCancelDownload = {
-                                viewModel.setEvent(SettingsEvent.CancelModelDownload)
-                            },
-                            onWifiOnlyChange = {
-                                viewModel.setEvent(SettingsEvent.ChangeSemanticWifiOnly(it))
-                            },
-                            onPauseOnLowBatteryChange = {
-                                viewModel.setEvent(SettingsEvent.TogglePauseOnLowBattery(it))
-                            },
-                            onPauseOnLowStorageChange = {
-                                viewModel.setEvent(SettingsEvent.TogglePauseOnLowStorage(it))
-                            },
-                            onBoostWhileChargingChange = {
-                                viewModel.setEvent(SettingsEvent.ToggleBoostWhileCharging(it))
-                            },
-                            onOpenSuperBoost = {
-                                viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.SUPER_BOOST))
-                            },
-                            onStopSuperBoost = {
-                                viewModel.setEvent(SettingsEvent.StopSuperBoost)
-                            },
-                            onOpenHowItWorks = {
-                                viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.HOW_IT_WORKS))
-                            },
-                            onOpenHistory = {
-                                viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.HISTORY))
-                            },
-                            onResetPeople = {
-                                viewModel.setEvent(SettingsEvent.ResetPeopleIndex)
-                            },
-                            onReindexSmartSearch = {
-                                viewModel.setEvent(SettingsEvent.ReindexSmartSearch)
-                            },
-                            onDeleteSmartSearch = {
-                                viewModel.setEvent(SettingsEvent.DeleteSmartSearchData)
-                            }
-                        )
+            }, containerColor = MaterialTheme.colorScheme.surface
+        ) { paddingValues ->
+            AnimatedContent(
+                targetState = state.isLoading,
+                label = "SettingsContent",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            ) { isLoading ->
+                if (isLoading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
-                    items(settingsList, key = { it.title }) { item ->
-                        when (item) {
-                            is SettingItem.Toggle -> SettingsToggleCard(item)
-                            is SettingItem.SegmentedOptions<*> -> SettingsSegmentedCard(item)
+                } else {
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .widthIn(max = 680.dp)
+                                .fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 8.dp,
+                                bottom = 32.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(24.dp)
+                        ) {
+                            item(key = "indexing") {
+                                IndexingSection(
+                                    people = state.people,
+                                    smartSearch = state.smartSearch,
+                                    modelDownload = state.modelDownload,
+                                    semanticSearchEnabled = state.appSettings.semanticSearchEnabled,
+                                    wifiOnly = state.appSettings.semanticDownloadWifiOnly,
+                                    preferences = state.appSettings.indexing,
+                                    superBoost = state.superBoost,
+                                    onToggleSemanticSearch = {
+                                        viewModel.setEvent(SettingsEvent.ToggleSemanticSearch(it))
+                                    },
+                                    onDownloadModel = {
+                                        viewModel.setEvent(SettingsEvent.DownloadSemanticModel)
+                                    },
+                                    onCancelDownload = {
+                                        viewModel.setEvent(SettingsEvent.CancelModelDownload)
+                                    },
+                                    onWifiOnlyChange = {
+                                        viewModel.setEvent(SettingsEvent.ChangeSemanticWifiOnly(it))
+                                    },
+                                    onPauseOnLowBatteryChange = {
+                                        viewModel.setEvent(SettingsEvent.TogglePauseOnLowBattery(it))
+                                    },
+                                    onPauseOnLowStorageChange = {
+                                        viewModel.setEvent(SettingsEvent.TogglePauseOnLowStorage(it))
+                                    },
+                                    onBoostWhileChargingChange = {
+                                        viewModel.setEvent(SettingsEvent.ToggleBoostWhileCharging(it))
+                                    },
+                                    onOpenSuperBoost = {
+                                        viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.SUPER_BOOST))
+                                    },
+                                    onStopSuperBoost = {
+                                        viewModel.setEvent(SettingsEvent.StopSuperBoost)
+                                    },
+                                    onOpenHowItWorks = {
+                                        viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.HOW_IT_WORKS))
+                                    },
+                                    onOpenHistory = {
+                                        viewModel.setEvent(SettingsEvent.OpenSheet(SettingsSheet.HISTORY))
+                                    },
+                                    onResetPeople = {
+                                        viewModel.setEvent(SettingsEvent.ResetPeopleIndex)
+                                    },
+                                    onReindexSmartSearch = {
+                                        viewModel.setEvent(SettingsEvent.ReindexSmartSearch)
+                                    },
+                                    onDeleteSmartSearch = {
+                                        viewModel.setEvent(SettingsEvent.DeleteSmartSearchData)
+                                    }
+                                )
+                            }
+                            item(key = "playback") {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    SettingsGroupTitle("Video playback")
+                                    SettingsToggleCard(autoPlay)
+                                    SettingsSegmentedCard(seekDuration, first = false)
+                                }
+                            }
+                            item(key = "gallery") {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    SettingsGroupTitle("Gallery")
+                                    SettingsSegmentedCard(galleryMode, first = true)
+                                }
+                            }
+                            item(key = "legal_footer") { LegalFooter() }
                         }
                     }
-                    item(key = "legal_footer") { LegalFooter() }
                 }
             }
         }
+
+        when (state.sheet) {
+            SettingsSheet.HOW_IT_WORKS -> IndexingHowItWorksSheet(
+                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+            )
+
+            SettingsSheet.HISTORY -> IndexingHistorySheet(
+                runs = state.history,
+                onClear = { viewModel.setEvent(SettingsEvent.ClearHistory) },
+                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+            )
+
+            SettingsSheet.SUPER_BOOST -> SuperBoostSheet(
+                people = state.people,
+                smartSearch = state.smartSearch,
+                smartSearchReady = state.appSettings.semanticSearchEnabled &&
+                        state.modelDownload.status == ModelDownloadStatus.DOWNLOADED,
+                running = state.superBoost,
+                onStart = { viewModel.setEvent(SettingsEvent.StartSuperBoost(it)) },
+                onStop = { viewModel.setEvent(SettingsEvent.StopSuperBoost) },
+                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+            )
+
+            SettingsSheet.NONE -> Unit
+        }
     }
+}
 
-    when (state.sheet) {
-        SettingsSheet.HOW_IT_WORKS -> IndexingHowItWorksSheet(
-            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+internal fun settingsRowShape(first: Boolean, last: Boolean): RoundedCornerShape {
+    val top = if (first) 24.dp else 5.dp
+    val bottom = if (last) 24.dp else 5.dp
+    return RoundedCornerShape(
+        topStart = top,
+        topEnd = top,
+        bottomStart = bottom,
+        bottomEnd = bottom
+    )
+}
+
+@Composable
+internal fun SettingsGroupTitle(title: String) {
+    Text(
+        text = title,
+        modifier = Modifier
+            .padding(start = 12.dp, bottom = 6.dp)
+            .semantics { heading() },
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary
+    )
+}
+
+@Composable
+internal fun SettingsBadge(
+    icon: ImageVector,
+    active: Boolean = true,
+    container: Color = MaterialTheme.colorScheme.primaryContainer,
+    content: Color = MaterialTheme.colorScheme.onPrimaryContainer
+) {
+    val colors = MaterialTheme.colorScheme
+    val radius by animateDpAsState(
+        if (active) 14.dp else 20.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Badge corners"
+    )
+    val fill by animateColorAsState(
+        if (active) container else colors.surfaceContainerHighest,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "Badge color"
+    )
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .background(fill, RoundedCornerShape(radius)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) content else colors.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
         )
+    }
+}
 
-        SettingsSheet.HISTORY -> IndexingHistorySheet(
-            runs = state.history,
-            onClear = { viewModel.setEvent(SettingsEvent.ClearHistory) },
-            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+@Composable
+internal fun SettingsLink(
+    icon: ImageVector,
+    title: String,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(settingsRowShape(first, last))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .bouncyClick(onClick = onClick)
+            .heightIn(min = 58.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
         )
-
-        SettingsSheet.SUPER_BOOST -> SuperBoostSheet(
-            people = state.people,
-            smartSearch = state.smartSearch,
-            smartSearchReady = state.appSettings.semanticSearchEnabled &&
-                    state.modelDownload.status == ModelDownloadStatus.DOWNLOADED,
-            running = state.superBoost,
-            onStart = { viewModel.setEvent(SettingsEvent.StartSuperBoost(it)) },
-            onStop = { viewModel.setEvent(SettingsEvent.StopSuperBoost) },
-            onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
 
-        SettingsSheet.NONE -> Unit
+@Composable
+private fun SettingLabel(
+    item: SettingItem,
+    active: Boolean = true,
+    trailing: @Composable () -> Unit = {}
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SettingsBadge(item.icon, active)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            item.subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        trailing()
     }
 }
 
 @Composable
 private fun SettingsToggleCard(item: SettingItem.Toggle) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier
+    Box(
+        Modifier
             .fillMaxWidth()
-            .bouncyClick { item.onToggle(!item.isChecked) }) {
-        Row(
-            modifier = Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                item.subtitle?.let {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Switch(
-                checked = item.isChecked, onCheckedChange = null
-            )
+            .clip(settingsRowShape(first = true, last = false))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .toggleable(value = item.isChecked, role = Role.Switch, onValueChange = item.onToggle)
+            .padding(16.dp)
+    ) {
+        SettingLabel(item, active = item.isChecked) {
+            Switch(checked = item.isChecked, onCheckedChange = null)
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
+private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>, first: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                MaterialTheme.colorScheme.surfaceContainer,
+                settingsRowShape(first, last = true)
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    item.subtitle?.let {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.fillMaxWidth()
+        SettingLabel(item)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Keep short seek labels on one line and balance rows as text grows.
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val minimum =
+                if (item.options.all { item.optionLabel(it).length <= 3 }) 56.dp else 80.dp
+            val capacity = (maxWidth / (minimum * fontScale)).toInt().coerceIn(1, item.options.size)
+            val rows = (item.options.size + capacity - 1) / capacity
+            val columns = (item.options.size + rows - 1) / rows
+            Column(
+                Modifier.selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                BoxWithConstraints(modifier = Modifier.padding(6.dp)) {
-                    val columns = (maxWidth / 96.dp).toInt().coerceIn(1, item.options.size)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        item.options
-                            .chunked(columns)
-                            .forEach { rowOptions ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Min),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    rowOptions.forEach { option ->
-                                        val isSelected = item.selectedOption == option
-
-                                        val containerColor by animateColorAsState(
-                                            targetValue = if (isSelected)
-                                                MaterialTheme.colorScheme.primary
-                                            else
-                                                Color.Transparent,
-                                            label = "SegmentColor"
-                                        )
-
-                                        val contentColor by animateColorAsState(
-                                            targetValue = if (isSelected)
-                                                MaterialTheme.colorScheme.onPrimary
-                                            else
-                                                MaterialTheme.colorScheme.onSurfaceVariant,
-                                            label = "SegmentContentColor"
-                                        )
-
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                                .heightIn(min = 56.dp)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(containerColor)
-                                                .bouncyClick {
-                                                    item.onOptionSelected(option)
-                                                }
-                                                .padding(
-                                                    horizontal = 10.dp,
-                                                    vertical = 12.dp
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = item.optionLabel(option),
-                                                color = contentColor,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-
-                                    repeat(columns - rowOptions.size) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
+                item.options.chunked(columns).forEach { options ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+                    ) {
+                        options.forEachIndexed { index, option ->
+                            val isSelected = item.selectedOption == option
+                            ToggleButton(
+                                checked = isSelected,
+                                onCheckedChange = { item.onOptionSelected(option) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        role = Role.RadioButton
+                                        selected = isSelected
+                                    },
+                                shapes = when {
+                                    options.size == 1 -> ToggleButtonDefaults.shapes()
+                                    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    index == options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                },
+                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    item.optionLabel(option),
+                                    textAlign = TextAlign.Center,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
+                        }
                     }
                 }
             }
@@ -481,34 +551,22 @@ private fun LegalFooter() {
         }.getOrNull()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            FooterLink("Privacy Policy") { uriHandler.openUri(PRIVACY_POLICY_URL) }
-            FooterLink("Delete my data") { uriHandler.openUri(DATA_DELETION_URL) }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        SettingsGroupTitle("Privacy & data")
+        SettingsLink(Icons.Rounded.Lock, "Privacy Policy", first = true, last = false) {
+            uriHandler.openUri(PRIVACY_POLICY_URL)
+        }
+        SettingsLink(Icons.Rounded.Delete, "Delete my data", first = false, last = true) {
+            uriHandler.openUri(DATA_DELETION_URL)
         }
         Text(
             text = if (versionName != null) "Chronicle · v$versionName" else "Chronicle",
-            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 18.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-}
-
-@Composable
-private fun FooterLink(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    )
 }

@@ -2,6 +2,7 @@ package com.myurrrjj.chronicle.core.ml
 
 import android.content.Context
 import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Process
 import com.myurrrjj.chronicle.domain.model.IndexingPipeline
 import com.myurrrjj.chronicle.domain.repository.SettingsRepository
@@ -25,6 +26,8 @@ class MlCpuController @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) {
     private val maxCores = Runtime.getRuntime().availableProcessors()
+    private val powerManager = context.getSystemService(PowerManager::class.java)
+
     private val backgroundExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -52,10 +55,10 @@ class MlCpuController @Inject constructor(
         if (_superBoost.value.isNotEmpty()) return MlCpuProfile.superBoost(maxCores)
         val boostEnabled = settingsRepository.settings.first().indexing.boostWhileCharging
 
-        return if (boostEnabled && isCharging()) {
-            MlCpuProfile.chargingBoost(maxCores)
-        } else {
-            MlCpuProfile.QUIET
+        return when {
+            !isScreenOn() -> MlCpuProfile.idle(maxCores)
+            boostEnabled && isCharging() -> MlCpuProfile.idle(maxCores)
+            else -> MlCpuProfile.ACTIVE
         }
     }
 
@@ -75,4 +78,7 @@ class MlCpuController @Inject constructor(
         val batteryManager = context.getSystemService(BatteryManager::class.java) ?: return false
         return batteryManager.isCharging
     }
+
+    fun isScreenOn(): Boolean = powerManager?.isInteractive ?: true
+
 }

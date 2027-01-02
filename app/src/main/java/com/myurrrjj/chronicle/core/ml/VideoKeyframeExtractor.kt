@@ -27,6 +27,7 @@ class VideoKeyframeExtractor @Inject constructor(
     suspend fun forEachKeyframe(
         uriString: String,
         maxEdgePx: Int = MAX_EDGE_PX,
+        resumeAfterMs: Long = -1L,
         onFrame: suspend (timestampMs: Long, bitmap: Bitmap) -> Boolean
     ) = withContext(Dispatchers.IO) {
         val retriever = MediaMetadataRetriever()
@@ -40,6 +41,7 @@ class VideoKeyframeExtractor @Inject constructor(
                 ?.toIntOrNull() ?: 0
 
             for (timestampMs in keyframeTimestamps(durationMs)) {
+                if (timestampMs <= resumeAfterMs) continue
                 currentCoroutineContext().ensureActive()
                 val frame = loadFrame(retriever, timestampMs, width, height, maxEdgePx) ?: continue
                 val keepGoing = try {

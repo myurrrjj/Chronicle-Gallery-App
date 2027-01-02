@@ -59,7 +59,6 @@ class FaceIndexingRunner @Inject constructor(
 ) {
     suspend fun run(
         runAttemptCount: Int, trigger: IndexingTrigger, sliceBudgetMs: Long = 0L,
-
         onProgressNotification: suspend (text: String, processed: Int, total: Int) -> Unit
     ): RunnerOutcome {
         val startedAtMs = System.currentTimeMillis()
@@ -123,11 +122,19 @@ class FaceIndexingRunner @Inject constructor(
             } else {
                 baseProfile
             }
+            val runnableMedia = runnableFor(profile, pendingMedia)
+            if (runnableMedia.isEmpty()) {
+                registry.waitForNextRun(
+                    IndexingPipeline.PEOPLE, processedCount, total, "Videos wait for an idle phone"
+                )
+                return finish(RunnerOutcome.SUCCESS)
+            }
+
             val sliceStartMs = SystemClock.elapsedRealtime()
             var gatePaused = false
             var sliceExpired = false
 
-            for (chunk in pendingMedia.chunked(profile.batchSize)) {
+            for (chunk in runnableMedia.chunked(profile.batchSize)) {
                 currentCoroutineContext().ensureActive()
 
                 val batchEmbeddings = mutableListOf<Pair<FaceEmbeddingEntity, Bitmap>>()
@@ -242,7 +249,17 @@ class FaceIndexingRunner @Inject constructor(
                 return finish(RunnerOutcome.SUCCESS)
             }
 
-            registry.complete(IndexingPipeline.PEOPLE, total)
+            if (processedCount >= total) {
+                registry.complete(IndexingPipeline.PEOPLE, total)
+            } else {
+                registry.waitForNextRun(
+                    IndexingPipeline.PEOPLE,
+                    processedCount,
+                    total,
+                    if (profile.mode == MlCpuMode.ACTIVE) "Videos wait for an idle phone"
+                    else "Some items could not be read"
+                )
+            }
             return finish(RunnerOutcome.SUCCESS)
 
         } catch (e: CancellationException) {
@@ -273,8 +290,14 @@ class FaceIndexingRunner @Inject constructor(
         }
     }
 
-    private fun shouldPause(profile: MlCpuProfile): Boolean =
-        profile.mode != MlCpuMode.SUPER_BOOST && gate.shouldPauseBackgroundWork()
+    private fun shouldPause(profile: MlCpuProfile): Boolean = when (profile.mode) {
+        MlCpuMode.SUPER_BOOST -> false
+        MlCpuMode.IDLE -> mlCpuController.isScreenOn() || gate.shouldPauseBackgroundWork()
+        MlCpuMode.ACTIVE -> gate.shouldPauseBackgroundWork()
+    }
+
+    private fun runnableFor(profile: MlCpuProfile, pending: List<MediaAsset>): List<MediaAsset> =
+        if (profile.mode == MlCpuMode.ACTIVE) pending.filterNot { it.isVideo } else pending
 
     private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
         profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs

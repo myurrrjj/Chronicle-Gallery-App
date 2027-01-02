@@ -51,14 +51,15 @@ class SemanticIndexingRunner @Inject constructor(
 ) {
     private data class SemanticItemResult(
         val embeddings: List<SemanticEmbeddingEntity>,
-        val status: SemanticProcessingStatusEntity
+        val status: SemanticProcessingStatusEntity,
+        val deletesExisting: Boolean = true
     )
+
 
     suspend fun run(
         runAttemptCount: Int,
         trigger: IndexingTrigger,
         sliceBudgetMs: Long = 0L,
-
         onProgressNotification: suspend (text: String, processed: Int, total: Int) -> Unit
     ): RunnerOutcome {
         val startedAtMs = System.currentTimeMillis()
@@ -100,7 +101,10 @@ class SemanticIndexingRunner @Inject constructor(
             if (settings.semanticVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION) {
                 val videoIds =
                     allMedia.filter { it.isVideo && it.id in alreadyProcessedIds }.map { it.id }
-                videoIds.chunked(500).forEach { semanticDao.deleteStatusesForMediaIds(it) }
+                videoIds.chunked(500).forEach {
+                    semanticDao.deleteStatusesForMediaIds(it)
+                    semanticDao.deleteEmbeddingsForMediaIds(it)
+                }
                 alreadyProcessedIds.removeAll(videoIds.toSet())
                 settingsRepository.setSemanticVideoKeyframeVersion(VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
             }
@@ -111,15 +115,14 @@ class SemanticIndexingRunner @Inject constructor(
             } else {
                 baseProfile
             }
+            val runnableMedia = runnableFor(profile, pendingMedia)
             val sliceStartMs = SystemClock.elapsedRealtime()
             val startGeneration = settings.semanticGeneration
             total = allMedia.size
 
             var processedCount = total - pendingMedia.size
             registry.begin(
-                pipeline = IndexingPipeline.SMART_SEARCH,
-                total = total,
-                processed = processedCount
+                pipeline = IndexingPipeline.SMART_SEARCH, total = total, processed = processedCount
             )
 
             if (pendingMedia.isEmpty()) {
@@ -127,10 +130,20 @@ class SemanticIndexingRunner @Inject constructor(
                 return finish(RunnerOutcome.SUCCESS)
             }
 
+            if (runnableMedia.isEmpty()) {
+                registry.waitForNextRun(
+                    IndexingPipeline.SMART_SEARCH,
+                    processedCount,
+                    total,
+                    "Videos wait for an idle phone."
+                )
+                return finish(RunnerOutcome.SUCCESS)
+            }
+
             var gatePaused = false
             var sliceExpired = false
 
-            for (chunk in pendingMedia.chunked(profile.batchSize)) {
+            for (chunk in runnableMedia.chunked(profile.batchSize)) {
                 currentCoroutineContext().ensureActive()
                 if (isStale(startGeneration)) {
                     kind = IndexingOutcome.CANCELLED
@@ -159,7 +172,7 @@ class SemanticIndexingRunner @Inject constructor(
 
                     val result = processSingleMedia(media, profile, sliceStartMs)
                     if (result != null) {
-                        batchMediaIds.add(media.id)
+                        if (result.deletesExisting) batchMediaIds.add(media.id)
                         embeddings.addAll(result.embeddings)
                         statuses.add(result.status)
                         processedCount++
@@ -185,7 +198,7 @@ class SemanticIndexingRunner @Inject constructor(
                     }
                 }
 
-                if (batchMediaIds.isNotEmpty()) {
+                if (batchMediaIds.isNotEmpty() || statuses.isNotEmpty()) {
                     if (isStale(startGeneration)) {
                         kind = IndexingOutcome.CANCELLED
                         note = "Index was reset"
@@ -210,7 +223,9 @@ class SemanticIndexingRunner @Inject constructor(
                 kind = IndexingOutcome.PARTIAL
                 note = "Phone was busy"
                 registry.waitForNextRun(
-                    IndexingPipeline.SMART_SEARCH, processedCount, total,
+                    IndexingPipeline.SMART_SEARCH,
+                    processedCount,
+                    total,
                     "Will continue when your phone is free"
                 )
                 return finish(RunnerOutcome.RETRY)
@@ -220,7 +235,9 @@ class SemanticIndexingRunner @Inject constructor(
                 kind = IndexingOutcome.PARTIAL
                 note = "Time slice ended"
                 registry.waitForNextRun(
-                    IndexingPipeline.SMART_SEARCH, processedCount, total,
+                    IndexingPipeline.SMART_SEARCH,
+                    processedCount,
+                    total,
                     "Will continue in the next quiet run"
                 )
                 return finish(RunnerOutcome.SUCCESS)
@@ -230,8 +247,11 @@ class SemanticIndexingRunner @Inject constructor(
                 registry.complete(IndexingPipeline.SMART_SEARCH, total)
             } else {
                 registry.waitForNextRun(
-                    IndexingPipeline.SMART_SEARCH, processedCount, total,
-                    "Some items could not be read"
+                    IndexingPipeline.SMART_SEARCH,
+                    processedCount,
+                    total,
+                    if (profile.mode == MlCpuMode.ACTIVE) "Videos wait for an idle phone"
+                    else "Some items could not be read"
                 )
             }
             return finish(RunnerOutcome.SUCCESS)
@@ -248,8 +268,7 @@ class SemanticIndexingRunner @Inject constructor(
             kind = IndexingOutcome.FAILED
             note = "Ran out of memory"
             registry.fail(
-                IndexingPipeline.SMART_SEARCH,
-                "Ran out of memory. It will try again later."
+                IndexingPipeline.SMART_SEARCH, "Ran out of memory. It will try again later."
             )
             return finish(RunnerOutcome.FAILURE)
         } catch (e: Exception) {
@@ -258,8 +277,7 @@ class SemanticIndexingRunner @Inject constructor(
             note = e.message ?: "Indexing stopped unexpectedly"
             return if (runAttemptCount >= MAX_ATTEMPTS - 1) {
                 registry.fail(
-                    IndexingPipeline.SMART_SEARCH,
-                    e.message ?: "Indexing stopped unexpectedly."
+                    IndexingPipeline.SMART_SEARCH, e.message ?: "Indexing stopped unexpectedly."
                 )
                 finish(RunnerOutcome.FAILURE)
             } else {
@@ -274,9 +292,19 @@ class SemanticIndexingRunner @Inject constructor(
         media: MediaAsset, profile: MlCpuProfile, sliceStartMs: Long
     ): SemanticItemResult? {
         if (media.isVideo) {
-            val embeddings = mutableListOf<SemanticEmbeddingEntity>()
+            val storedTimestamps =
+                semanticDao.getEmbeddingTimestamps(media.id, SemanticModelConfig.MODEL_VERSION)
+                    .toSet()
+            if (storedTimestamps.isEmpty()) {
+                semanticDao.deleteEmbeddingsForMediaIds(listOf(media.id))
+            }
+            val resumeAfterMs = storedTimestamps.maxOrNull() ?: -1L
+            var produced = 0
             var interrupted = false
-            videoKeyframeExtractor.forEachKeyframe(media.uriString) { timestampMs, bitmap ->
+
+            videoKeyframeExtractor.forEachKeyframe(
+                uriString = media.uriString, resumeAfterMs = resumeAfterMs
+            ) { timestampMs, bitmap ->
                 currentCoroutineContext().ensureActive()
                 if (isSliceExpired(sliceStartMs, profile) || shouldPause(profile)) {
                     interrupted = true
@@ -284,25 +312,32 @@ class SemanticIndexingRunner @Inject constructor(
                 }
                 val vector = semanticEmbedder.embedBitmap(bitmap)
                 if (vector != null) {
-                    embeddings.add(
-                        SemanticEmbeddingEntity(
-                            mediaId = media.id,
-                            timestampMs = timestampMs,
-                            embeddingFp16 = SemanticVectorCodec.toByteArray(vector),
-                            modelVersion = SemanticModelConfig.MODEL_VERSION,
-                            processedAt = System.currentTimeMillis()
+                    semanticDao.upsertEmbeddings(
+                        listOf(
+                            SemanticEmbeddingEntity(
+                                mediaId = media.id,
+                                timestampMs = timestampMs,
+                                embeddingFp16 = SemanticVectorCodec.toByteArray(vector),
+                                modelVersion = SemanticModelConfig.MODEL_VERSION,
+                                processedAt = System.currentTimeMillis()
+                            )
                         )
                     )
+                    produced++
                 }
                 mlCpuController.paceAfterVideoFrame(profile)
                 true
             }
-            if (interrupted || embeddings.isEmpty()) return null
+            if (interrupted) return null
+            val stored = storedTimestamps.size + produced
+            if (stored == 0) return null
             return SemanticItemResult(
-                embeddings = embeddings, status = SemanticProcessingStatusEntity(
+                embeddings = emptyList(),
+                deletesExisting = false,
+                status = SemanticProcessingStatusEntity(
                     mediaId = media.id,
                     modelVersion = SemanticModelConfig.MODEL_VERSION,
-                    keyframeCount = embeddings.size,
+                    keyframeCount = stored,
                     processedAt = System.currentTimeMillis()
                 )
             )
@@ -339,15 +374,21 @@ class SemanticIndexingRunner @Inject constructor(
         }
     }
 
-    private fun shouldPause(profile: MlCpuProfile): Boolean =
-        profile.mode != MlCpuMode.SUPER_BOOST && gate.shouldPauseBackgroundWork()
+    private fun shouldPause(profile: MlCpuProfile): Boolean = when (profile.mode) {
+        MlCpuMode.SUPER_BOOST -> false
+        MlCpuMode.IDLE -> mlCpuController.isScreenOn() || gate.shouldPauseBackgroundWork()
+        MlCpuMode.ACTIVE -> gate.shouldPauseBackgroundWork()
+    }
+
+    private fun runnableFor(profile: MlCpuProfile, pending: List<MediaAsset>): List<MediaAsset> =
+        if (profile.mode == MlCpuMode.ACTIVE) pending.filterNot { it.isVideo } else pending
+
 
     private suspend fun isStale(startGeneration: Long): Boolean =
         settingsRepository.settings.first().semanticGeneration != startGeneration
 
     private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
-        profile.maxSliceDurationMs > 0L &&
-                (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
+        profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
 
     private companion object {
         const val TAG = "SemanticIndexingRunner"
