@@ -47,6 +47,7 @@ import com.myurrrjj.chronicle.presentation.search.SearchViewModel
 import com.myurrrjj.chronicle.presentation.settings.SettingsScreen
 import com.myurrrjj.chronicle.trial.DirtyTestScreen
 import com.myurrrjj.chronicle.trial.EmbeddingBenchmarkScreen
+import com.myurrrjj.chronicle.trial.SemanticCalibrationScreen
 
 
 @Suppress("EffectKeys")
@@ -182,8 +183,6 @@ fun GalleryNavGraph() {
                     fadeOut(tween(300))
                 }
             ) {
-
-
                 GalleryScreen(
                     onRequestPermission = {
                         permissionLauncher.launch(
@@ -198,7 +197,6 @@ fun GalleryNavGraph() {
                 )
 
             }
-
             composable<Detail>(
                 enterTransition = { fadeIn(tween(300)) },
                 exitTransition = { fadeOut(tween(300, delayMillis = 90)) },
@@ -263,8 +261,13 @@ fun GalleryNavGraph() {
             composable<Route.EmbeddingBench> {
                 EmbeddingBenchmarkScreen()
             }
+            composable<Route.SemanticCalibration> {
+                SemanticCalibrationScreen()
+            }
+
 
             composable<Route.FaceLab> { FaceSortingLabScreen() }
+
         }
     }
 }

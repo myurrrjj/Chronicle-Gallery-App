@@ -148,8 +148,7 @@ fun SettingsScreen(
                 onToggle = { enabled ->
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.setEvent(SettingsEvent.ToggleAutoPlay(enabled))
-                }),
-            SettingItem.SegmentedOptions(
+                }), SettingItem.SegmentedOptions(
                 title = "Video Seek Duration",
                 subtitle = "Seconds skipped when tapping seek buttons in the video player",
                 icon = Icons.Rounded.FastForward,
@@ -159,9 +158,7 @@ fun SettingsScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.setEvent(SettingsEvent.ChangeVideoSeekSeconds(seconds))
                 },
-                optionLabel = { "${it}s" }
-            ),
-            SettingItem.SegmentedOptions(
+                optionLabel = { "${it}s" }), SettingItem.SegmentedOptions(
                 title = "Default View Mode",
                 subtitle = "Choose how your gallery grid looks when the app opens",
                 icon = Icons.Rounded.ViewDay,
@@ -218,14 +215,9 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .widthIn(max = 680.dp)
-                                .fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 8.dp,
-                                bottom = 32.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(24.dp)
+                                .fillMaxSize(), contentPadding = PaddingValues(
+                                start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp
+                            ), verticalArrangement = Arrangement.spacedBy(24.dp)
                         ) {
                             item(key = "indexing") {
                                 IndexingSection(
@@ -277,8 +269,7 @@ fun SettingsScreen(
                                     },
                                     onDeleteSmartSearch = {
                                         viewModel.setEvent(SettingsEvent.DeleteSmartSearchData)
-                                    }
-                                )
+                                    })
                             }
                             item(key = "playback") {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -302,25 +293,21 @@ fun SettingsScreen(
 
         when (state.sheet) {
             SettingsSheet.HOW_IT_WORKS -> IndexingHowItWorksSheet(
-                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
-            )
+                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) })
 
             SettingsSheet.HISTORY -> IndexingHistorySheet(
                 runs = state.history,
                 onClear = { viewModel.setEvent(SettingsEvent.ClearHistory) },
-                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
-            )
+                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) })
 
             SettingsSheet.SUPER_BOOST -> SuperBoostSheet(
                 people = state.people,
                 smartSearch = state.smartSearch,
-                smartSearchReady = state.appSettings.semanticSearchEnabled &&
-                        state.modelDownload.status == ModelDownloadStatus.DOWNLOADED,
+                smartSearchReady = state.appSettings.semanticSearchEnabled && state.modelDownload.status == ModelDownloadStatus.DOWNLOADED,
                 running = state.superBoost,
                 onStart = { viewModel.setEvent(SettingsEvent.StartSuperBoost(it)) },
                 onStop = { viewModel.setEvent(SettingsEvent.StopSuperBoost) },
-                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) }
-            )
+                onDismiss = { viewModel.setEvent(SettingsEvent.DismissSheet) })
 
             SettingsSheet.NONE -> Unit
         }
@@ -331,10 +318,7 @@ internal fun settingsRowShape(first: Boolean, last: Boolean): RoundedCornerShape
     val top = if (first) 24.dp else 5.dp
     val bottom = if (last) 24.dp else 5.dp
     return RoundedCornerShape(
-        topStart = top,
-        topEnd = top,
-        bottomStart = bottom,
-        bottomEnd = bottom
+        topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom
     )
 }
 
@@ -386,11 +370,7 @@ internal fun SettingsBadge(
 
 @Composable
 internal fun SettingsLink(
-    icon: ImageVector,
-    title: String,
-    first: Boolean,
-    last: Boolean,
-    onClick: () -> Unit
+    icon: ImageVector, title: String, first: Boolean, last: Boolean, onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -411,7 +391,9 @@ internal fun SettingsLink(
             color = MaterialTheme.colorScheme.onSurface
         )
         Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp),
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            null,
+            Modifier.size(20.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -419,9 +401,7 @@ internal fun SettingsLink(
 
 @Composable
 private fun SettingLabel(
-    item: SettingItem,
-    active: Boolean = true,
-    trailing: @Composable () -> Unit = {}
+    item: SettingItem, active: Boolean = true, trailing: @Composable () -> Unit = {}
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -469,11 +449,9 @@ private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>, fir
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                MaterialTheme.colorScheme.surfaceContainer,
-                settingsRowShape(first, last = true)
+                MaterialTheme.colorScheme.surfaceContainer, settingsRowShape(first, last = true)
             )
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         SettingLabel(item)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -484,8 +462,7 @@ private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>, fir
             val rows = (item.options.size + capacity - 1) / capacity
             val columns = (item.options.size + rows - 1) / rows
             Column(
-                Modifier.selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 item.options.chunked(columns).forEach { options ->
                     Row(
@@ -508,12 +485,15 @@ private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>, fir
                                         selected = isSelected
                                     },
                                 shapes = when {
-                                    options.size == 1 -> ToggleButtonDefaults.shapes()
+                                    options.size == 1 -> ToggleButtonDefaults.shapesFor(
+                                        ToggleButtonDefaults.MinHeight
+                                    )
+
                                     index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     index == options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                 },
-                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                colors = ToggleButtonDefaults.colors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     checkedContainerColor = MaterialTheme.colorScheme.primary,

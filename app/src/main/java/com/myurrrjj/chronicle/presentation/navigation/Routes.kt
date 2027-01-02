@@ -27,5 +27,7 @@ sealed interface Route {
     @Serializable
     data object EmbeddingBench : Route
 
+    @Serializable
+    data object SemanticCalibration : Route
 
 }

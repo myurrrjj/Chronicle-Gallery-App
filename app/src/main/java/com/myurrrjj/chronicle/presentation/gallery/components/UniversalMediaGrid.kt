@@ -132,8 +132,8 @@ fun UniversalMediaGrid(
 
     LaunchedEffect(gridState) {
         snapshotFlow { gridState.isScrollInProgress }.collect { scrolling ->
-                onScrollStateChanged(scrolling)
-            }
+            onScrollStateChanged(scrolling)
+        }
     }
 
     var placementAnimationsEnabled by remember(currentViewMode) {
