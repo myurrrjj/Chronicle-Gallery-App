@@ -55,6 +55,12 @@ class SemanticIndexingRunner @Inject constructor(
         val deletesExisting: Boolean = true
     )
 
+    private sealed interface ItemOutcome {
+        data class Done(val result: SemanticItemResult) : ItemOutcome
+        object Interrupted : ItemOutcome
+        object Failed : ItemOutcome
+    }
+
 
     suspend fun run(
         runAttemptCount: Int,
@@ -108,7 +114,29 @@ class SemanticIndexingRunner @Inject constructor(
                 alreadyProcessedIds.removeAll(videoIds.toSet())
                 settingsRepository.setSemanticVideoKeyframeVersion(VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
             }
-            val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
+            val statusSnapshot = semanticDao.getStatusSnapshot(SemanticModelConfig.MODEL_VERSION)
+                .associateBy { it.mediaId }
+
+            if (allMedia.isNotEmpty()) {
+                val accessibleIds = allMedia.mapTo(HashSet(allMedia.size)) { it.id }
+                val orphanIds = statusSnapshot.keys.filterNot { it in accessibleIds }
+                orphanIds.chunked(500).forEach {
+                    semanticDao.deleteStatusesForMediaIds(it)
+                    semanticDao.deleteEmbeddingsForMediaIds(it)
+                }
+            }
+
+            val pendingMedia = allMedia.filter { media ->
+                val status = statusSnapshot[media.id]
+                val revision = contentRevision(media)
+                when {
+                    status == null -> true
+                    status.statusState == SemanticProcessingStatusEntity.STATUS_COMPLETED && revision.isNotEmpty() && status.contentRevision != revision -> true
+
+                    status.statusState == SemanticProcessingStatusEntity.STATUS_RETRYABLE -> true
+                    else -> false
+                }
+            }
             val baseProfile = mlCpuController.currentProfile()
             val profile = if (sliceBudgetMs > 0L) {
                 baseProfile.copy(maxSliceDurationMs = sliceBudgetMs)
@@ -120,7 +148,9 @@ class SemanticIndexingRunner @Inject constructor(
             val startGeneration = settings.semanticGeneration
             total = allMedia.size
 
-            var processedCount = total - pendingMedia.size
+            var processedCount = allMedia.count { media ->
+                statusSnapshot[media.id]?.statusState == SemanticProcessingStatusEntity.STATUS_COMPLETED
+            }
             registry.begin(
                 pipeline = IndexingPipeline.SMART_SEARCH, total = total, processed = processedCount
             )
@@ -160,41 +190,47 @@ class SemanticIndexingRunner @Inject constructor(
                 val batchMediaIds = mutableListOf<Long>()
 
                 for (media in chunk) {
-                    currentCoroutineContext().ensureActive()
-                    if (isSliceExpired(sliceStartMs, profile)) {
-                        sliceExpired = true
-                        break
-                    }
-                    if (shouldPause(profile)) {
-                        gatePaused = true
-                        break
-                    }
+                    when (val outcome = processSingleMedia(media, profile, sliceStartMs)) {
+                        is ItemOutcome.Done -> {
+                            val result = outcome.result
+                            if (result.deletesExisting) batchMediaIds.add(media.id)
+                            embeddings.addAll(result.embeddings)
+                            statuses.add(result.status)
+                            processedCount++
+                            processedThisRun++
+                            registry.report(
+                                pipeline = IndexingPipeline.SMART_SEARCH,
+                                processed = processedCount,
+                                total = total,
+                                currentItem = media.name
+                            )
+                        }
 
-                    val result = processSingleMedia(media, profile, sliceStartMs)
-                    if (result != null) {
-                        if (result.deletesExisting) batchMediaIds.add(media.id)
-                        embeddings.addAll(result.embeddings)
-                        statuses.add(result.status)
-                        processedCount++
-                        processedThisRun++
-                        registry.report(
-                            pipeline = IndexingPipeline.SMART_SEARCH,
-                            processed = processedCount,
-                            total = total,
-                            currentItem = media.name
-                        )
-                    }
+                        ItemOutcome.Interrupted -> {
+                            if (isSliceExpired(sliceStartMs, profile)) sliceExpired = true
+                            else gatePaused = true
+                            break
+                        }
 
-                    if (isSliceExpired(sliceStartMs, profile)) {
-                        sliceExpired = true
-                        break
-                    }
-                    if (shouldPause(profile)) {
-                        gatePaused = true
-                        break
-                    }
-                    if (result != null) {
-                        mlCpuController.paceAfterItem(profile)
+                        ItemOutcome.Failed -> {
+                            val attempts = (statusSnapshot[media.id]?.attemptCount ?: 0) + 1
+                            val state = if (attempts >= MAX_ITEM_ATTEMPTS) {
+                                SemanticProcessingStatusEntity.STATUS_PERMANENT_FAIL
+                            } else {
+                                SemanticProcessingStatusEntity.STATUS_RETRYABLE
+                            }
+                            statuses.add(
+                                SemanticProcessingStatusEntity(
+                                    mediaId = media.id,
+                                    modelVersion = SemanticModelConfig.MODEL_VERSION,
+                                    keyframeCount = 0,
+                                    processedAt = System.currentTimeMillis(),
+                                    contentRevision = contentRevision(media),
+                                    statusState = state,
+                                    attemptCount = attempts
+                                )
+                            )
+                        }
                     }
                 }
 
@@ -290,7 +326,7 @@ class SemanticIndexingRunner @Inject constructor(
 
     private suspend fun processSingleMedia(
         media: MediaAsset, profile: MlCpuProfile, sliceStartMs: Long
-    ): SemanticItemResult? {
+    ): ItemOutcome {
         if (media.isVideo) {
             val storedTimestamps =
                 semanticDao.getEmbeddingTimestamps(media.id, SemanticModelConfig.MODEL_VERSION)
@@ -328,17 +364,24 @@ class SemanticIndexingRunner @Inject constructor(
                 mlCpuController.paceAfterVideoFrame(profile)
                 true
             }
-            if (interrupted) return null
+            if (interrupted) return ItemOutcome.Interrupted
             val stored = storedTimestamps.size + produced
-            if (stored == 0) return null
-            return SemanticItemResult(
-                embeddings = emptyList(),
-                deletesExisting = false,
-                status = SemanticProcessingStatusEntity(
-                    mediaId = media.id,
-                    modelVersion = SemanticModelConfig.MODEL_VERSION,
-                    keyframeCount = stored,
-                    processedAt = System.currentTimeMillis()
+            if (stored == 0) return ItemOutcome.Failed
+
+            return ItemOutcome.Done(
+                SemanticItemResult(
+                    embeddings = emptyList(),
+                    deletesExisting = false,
+                    status = SemanticProcessingStatusEntity(
+                        mediaId = media.id,
+                        modelVersion = SemanticModelConfig.MODEL_VERSION,
+                        keyframeCount = stored,
+                        processedAt = System.currentTimeMillis(),
+                        contentRevision = contentRevision(media),
+                        statusState = SemanticProcessingStatusEntity.STATUS_COMPLETED,
+                        attemptCount = 0,
+
+                        )
                 )
             )
         }
@@ -349,24 +392,30 @@ class SemanticIndexingRunner @Inject constructor(
                 uriString = media.uriString,
                 maxDimension = IMAGE_MAX_EDGE_PX
             )
-        } ?: return null
+        } ?: return ItemOutcome.Failed
 
         return try {
-            val vector = semanticEmbedder.embedBitmap(bitmap) ?: return null
-            SemanticItemResult(
-                embeddings = listOf(
-                    SemanticEmbeddingEntity(
+            val vector = semanticEmbedder.embedBitmap(bitmap) ?: return ItemOutcome.Failed
+
+            ItemOutcome.Done(
+                SemanticItemResult(
+                    embeddings = listOf(
+                        SemanticEmbeddingEntity(
+                            mediaId = media.id,
+                            timestampMs = 0L,
+                            embeddingFp16 = SemanticVectorCodec.toByteArray(vector),
+                            modelVersion = SemanticModelConfig.MODEL_VERSION,
+                            processedAt = System.currentTimeMillis()
+                        )
+                    ), status = SemanticProcessingStatusEntity(
                         mediaId = media.id,
-                        timestampMs = 0L,
-                        embeddingFp16 = SemanticVectorCodec.toByteArray(vector),
                         modelVersion = SemanticModelConfig.MODEL_VERSION,
-                        processedAt = System.currentTimeMillis()
+                        keyframeCount = 1,
+                        processedAt = System.currentTimeMillis(),
+                        contentRevision = contentRevision(media),
+                        statusState = SemanticProcessingStatusEntity.STATUS_COMPLETED,
+                        attemptCount = 0,
                     )
-                ), status = SemanticProcessingStatusEntity(
-                    mediaId = media.id,
-                    modelVersion = SemanticModelConfig.MODEL_VERSION,
-                    keyframeCount = 1,
-                    processedAt = System.currentTimeMillis()
                 )
             )
         } finally {
@@ -390,9 +439,15 @@ class SemanticIndexingRunner @Inject constructor(
     private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
         profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
 
+    private fun contentRevision(media: MediaAsset): String =
+        media.thumbnailCacheKey ?: "${media.dateAdded}_${media.size}_${media.mimeType}"
+
+
     private companion object {
         const val TAG = "SemanticIndexingRunner"
         const val IMAGE_MAX_EDGE_PX = 512
         const val MAX_ATTEMPTS = 3
+        const val MAX_ITEM_ATTEMPTS = 3
+
     }
 }

@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import com.myurrrjj.chronicle.data.local.entity.SemanticEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
 import com.myurrrjj.chronicle.data.local.projection.SemanticStamp
+import com.myurrrjj.chronicle.data.local.projection.SemanticStatusSnapshot
 import com.myurrrjj.chronicle.data.local.projection.SemanticVectorRow
 import kotlinx.coroutines.flow.Flow
 
@@ -43,15 +44,28 @@ interface SemanticDao {
         }
     }
 
-    @Query("SELECT mediaId FROM semantic_processing_status WHERE modelVersion = :modelVersion")
+    @Query("SELECT mediaId FROM semantic_processing_status WHERE modelVersion = :modelVersion AND statusState = 1")
     suspend fun getProcessedMediaIds(modelVersion: Int): List<Long>
+
+    @Query("SELECT COUNT(*) FROM semantic_processing_status WHERE modelVersion = :modelVersion AND statusState = 1")
+    fun observeProcessedCount(modelVersion: Int): Flow<Int>
+
 
     @Query("SELECT timestampMs FROM semantic_embeddings WHERE mediaId = :mediaId AND modelVersion = :modelVersion")
     suspend fun getEmbeddingTimestamps(mediaId: Long, modelVersion: Int): List<Long>
 
+    @Query(
+        """
+        SELECT mediaId, contentRevision, statusState, attemptCount
+        FROM semantic_processing_status
+        WHERE modelVersion = :modelVersion
+        """
+    )
+    suspend fun getStatusSnapshot(modelVersion: Int): List<SemanticStatusSnapshot>
 
-    @Query("SELECT COUNT(*) FROM semantic_processing_status WHERE modelVersion = :modelVersion")
-    fun observeProcessedCount(modelVersion: Int): Flow<Int>
+    @Query("SELECT COUNT(*) FROM semantic_processing_status WHERE modelVersion = :modelVersion AND statusState = 3")
+    suspend fun getPermanentFailureCount(modelVersion: Int): Int
+
 
     @Query("SELECT * FROM semantic_embeddings WHERE modelVersion = :modelVersion")
     suspend fun getAllEmbeddings(modelVersion: Int): List<SemanticEmbeddingEntity>

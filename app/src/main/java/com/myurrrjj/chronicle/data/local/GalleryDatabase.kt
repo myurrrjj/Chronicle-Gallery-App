@@ -36,7 +36,7 @@ import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
         SemanticEmbeddingEntity::class,
         SemanticProcessingStatusEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 5, to = 6),
@@ -44,7 +44,8 @@ import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
         AutoMigration(9, 10),
-        AutoMigration(10, 11)
+        AutoMigration(10, 11),
+        AutoMigration(11, 12)
 
     ]
 )

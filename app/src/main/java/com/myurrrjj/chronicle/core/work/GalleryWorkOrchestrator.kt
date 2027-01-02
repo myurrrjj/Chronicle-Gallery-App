@@ -131,9 +131,7 @@ class GalleryWorkOrchestrator @Inject constructor(
         mapOf(
             IndexingPipeline.PEOPLE to buildProgress(IndexingPipeline.PEOPLE, runtime, inputs),
             IndexingPipeline.SMART_SEARCH to buildProgress(
-                IndexingPipeline.SMART_SEARCH,
-                runtime,
-                inputs
+                IndexingPipeline.SMART_SEARCH, runtime, inputs
             )
         )
     }
@@ -420,13 +418,13 @@ class GalleryWorkOrchestrator @Inject constructor(
         val peopleProcessed = faceRepository.observeProcessedCount().first()
         val semanticProcessed =
             semanticDao.observeProcessedCount(SemanticModelConfig.MODEL_VERSION).first()
+        val semanticFailed = semanticDao.getPermanentFailureCount(SemanticModelConfig.MODEL_VERSION)
 
         val peoplePending =
             total > peopleProcessed || settings.faceVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION
 
         val smartSearchPending =
-            settings.semanticSearchEnabled && SemanticModelConfig.isModelDownloaded(context) && (total > semanticProcessed || settings.semanticVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
-
+            settings.semanticSearchEnabled && SemanticModelConfig.isModelDownloaded(context) && (total > semanticProcessed + semanticFailed || settings.semanticVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
         return peoplePending || smartSearchPending
     }
 
