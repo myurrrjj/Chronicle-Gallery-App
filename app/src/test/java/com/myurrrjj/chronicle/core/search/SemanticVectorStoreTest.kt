@@ -6,6 +6,7 @@ import com.myurrrjj.chronicle.data.local.dao.SemanticDao
 import com.myurrrjj.chronicle.data.local.entity.SemanticEmbeddingEntity
 import com.myurrrjj.chronicle.data.local.entity.SemanticProcessingStatusEntity
 import com.myurrrjj.chronicle.data.local.projection.SemanticStamp
+import com.myurrrjj.chronicle.data.local.projection.SemanticStatusSnapshot
 import com.myurrrjj.chronicle.data.local.projection.SemanticVectorRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -13,9 +14,18 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.sqrt
 
 class SemanticVectorStoreTest {
+
+    private fun newStore(dao: SemanticDao): SemanticVectorStore = SemanticVectorStore(
+        dao,
+        File(
+            System.getProperty("java.io.tmpdir") ?: "/tmp",
+            "semantic_mean_test_${System.nanoTime()}.bin"
+        )
+    )
 
     private class FakeSemanticDao(
         initialEmbeddings: List<SemanticEmbeddingEntity> = emptyList()
@@ -87,6 +97,11 @@ class SemanticVectorStoreTest {
             return emptyList<Long>()
         }
 
+        override suspend fun getStatusSnapshot(modelVersion: Int): List<SemanticStatusSnapshot> =
+            emptyList()
+
+        override suspend fun getPermanentFailureCount(modelVersion: Int): Int = 0
+
         override fun observeProcessedCount(modelVersion: Int): Flow<Int> = emptyFlow()
 
         override suspend fun getAllEmbeddings(modelVersion: Int): List<SemanticEmbeddingEntity> {
@@ -157,7 +172,7 @@ class SemanticVectorStoreTest {
         val dao = FakeSemanticDao(
             listOf(entity(mediaId = 1L, vector = unitCandidateWithScore(0.21f)))
         )
-        val store = SemanticVectorStore(dao)
+        val store = newStore(dao)
 
         val hits = store.search(queryVector = unitQuery(), minScore = 0.22f)
 
@@ -172,7 +187,7 @@ class SemanticVectorStoreTest {
                 entity(mediaId = 2L, vector = unitCandidateWithScore(0.85f))
             )
         )
-        val store = SemanticVectorStore(dao)
+        val store = newStore(dao)
 
         val hits = store.search(queryVector = unitQuery(), minScore = 0.22f)
 
@@ -191,7 +206,7 @@ class SemanticVectorStoreTest {
                 entity(mediaId = 13L, vector = unitCandidateWithScore(0.50f))
             )
         )
-        val store = SemanticVectorStore(dao)
+        val store = newStore(dao)
 
         val hits = store.search(queryVector = unitQuery(), minScore = 0.22f)
 
@@ -212,7 +227,7 @@ class SemanticVectorStoreTest {
                 entity(mediaId = 21L, timestampMs = 5_000L, vector = unitCandidateWithScore(0.60f))
             )
         )
-        val store = SemanticVectorStore(dao)
+        val store = newStore(dao)
 
         val hits = store.search(queryVector = unitQuery(), minScore = 0.22f)
             .associateBy { it.mediaId }
@@ -227,7 +242,7 @@ class SemanticVectorStoreTest {
         val dao = FakeSemanticDao(
             listOf(entity(mediaId = 1L, vector = unitCandidateWithScore(0.90f)))
         )
-        val store = SemanticVectorStore(dao)
+        val store = newStore(dao)
 
         val hits = store.search(queryVector = unitQuery(), eligibleMediaIds = emptySet())
 
@@ -240,7 +255,7 @@ class SemanticVectorStoreTest {
             (1L..150L).map { entity(mediaId = it, vector = unitCandidateWithScore(0.90f)) } +
                     entity(mediaId = 500L, vector = unitCandidateWithScore(0.40f))
         )
-        val store = SemanticVectorStore(dao)
+        val store = newStore(dao)
 
         val hits = store.search(queryVector = unitQuery(), eligibleMediaIds = setOf(500L))
 
@@ -270,7 +285,7 @@ class SemanticVectorStoreTest {
                 )
             }
         )
-        val store = SemanticVectorStore(dao)
+        val store = newStore(dao)
 
         val hits = store.search(queryVector = unitQuery(), topK = 300)
             .associateBy { it.mediaId }

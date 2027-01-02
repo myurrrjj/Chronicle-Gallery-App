@@ -11,6 +11,7 @@ import com.myurrrjj.chronicle.core.ml.SemanticEmbedder
 import com.myurrrjj.chronicle.core.ml.SemanticModelConfig
 import com.myurrrjj.chronicle.core.ml.SemanticVectorCodec
 import com.myurrrjj.chronicle.core.ml.VideoKeyframeExtractor
+import com.myurrrjj.chronicle.core.search.SemanticVectorStore
 import com.myurrrjj.chronicle.core.util.BitmapLoader
 import com.myurrrjj.chronicle.core.work.BackgroundTaskRegistry
 import com.myurrrjj.chronicle.core.work.MlExecutionGate
@@ -47,7 +48,8 @@ class SemanticIndexingRunner @Inject constructor(
     private val gate: MlExecutionGate,
     private val mlCpuController: MlCpuController,
     private val contentResolver: ContentResolver,
-    private val historyRepository: IndexingHistoryRepository
+    private val historyRepository: IndexingHistoryRepository,
+    private val semanticVectorStore: SemanticVectorStore
 ) {
     private data class SemanticItemResult(
         val embeddings: List<SemanticEmbeddingEntity>,
@@ -102,6 +104,7 @@ class SemanticIndexingRunner @Inject constructor(
             onProgressNotification("Preparing your library…", 0, 0)
 
             val allMedia = mediaRepository.getAllMedia().first()
+            var meanDirty = false
             val alreadyProcessedIds =
                 semanticDao.getProcessedMediaIds(SemanticModelConfig.MODEL_VERSION).toMutableSet()
             if (settings.semanticVideoKeyframeVersion < VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION) {
@@ -112,6 +115,7 @@ class SemanticIndexingRunner @Inject constructor(
                     semanticDao.deleteEmbeddingsForMediaIds(it)
                 }
                 alreadyProcessedIds.removeAll(videoIds.toSet())
+                if (videoIds.isNotEmpty()) meanDirty = true
                 settingsRepository.setSemanticVideoKeyframeVersion(VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
             }
             val statusSnapshot = semanticDao.getStatusSnapshot(SemanticModelConfig.MODEL_VERSION)
@@ -124,6 +128,7 @@ class SemanticIndexingRunner @Inject constructor(
                     semanticDao.deleteStatusesForMediaIds(it)
                     semanticDao.deleteEmbeddingsForMediaIds(it)
                 }
+                if (orphanIds.isNotEmpty()) meanDirty = true
             }
 
             val pendingMedia = allMedia.filter { media ->
@@ -154,6 +159,10 @@ class SemanticIndexingRunner @Inject constructor(
             registry.begin(
                 pipeline = IndexingPipeline.SMART_SEARCH, total = total, processed = processedCount
             )
+
+            if (meanDirty) {
+                refreshMeanSafely()
+            }
 
             if (pendingMedia.isEmpty()) {
                 registry.complete(IndexingPipeline.SMART_SEARCH, total)
@@ -278,6 +287,10 @@ class SemanticIndexingRunner @Inject constructor(
                     "Indexed $processedCount of $total items", processedCount, total
                 )
                 if (gatePaused || sliceExpired) break
+            }
+
+            if (processedThisRun > 0) {
+                refreshMeanSafely()
             }
 
             if (gatePaused) {
@@ -460,6 +473,11 @@ class SemanticIndexingRunner @Inject constructor(
 
     private suspend fun isStale(startGeneration: Long): Boolean =
         settingsRepository.settings.first().semanticGeneration != startGeneration
+
+    private suspend fun refreshMeanSafely() {
+        runCatching { withContext(NonCancellable) { semanticVectorStore.refreshMean() } }
+            .onFailure { Log.w(TAG, "Could not refresh mean vector", it) }
+    }
 
     private fun isSliceExpired(startMs: Long, profile: MlCpuProfile): Boolean =
         profile.maxSliceDurationMs > 0L && (SystemClock.elapsedRealtime() - startMs) >= profile.maxSliceDurationMs
