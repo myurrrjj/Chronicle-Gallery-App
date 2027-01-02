@@ -441,15 +441,16 @@ class SearchViewModel @Inject constructor(
                     throw e
                 } catch (e: Exception) {
                     Log.e("SearchViewModel", "Grouping failed", e)
-
                     setState {
                         copy(
                             groupedResults = persistentMapOf(),
                             rankedResults = persistentListOf(),
+                            matchedTimestamps = persistentMapOf(),
                             isSearching = false,
                             searchError = "Couldn't display search results."
                         )
                     }
+
                 }
             }
         }

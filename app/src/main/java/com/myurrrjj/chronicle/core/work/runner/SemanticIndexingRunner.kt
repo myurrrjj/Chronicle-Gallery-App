@@ -190,7 +190,19 @@ class SemanticIndexingRunner @Inject constructor(
                 val batchMediaIds = mutableListOf<Long>()
 
                 for (media in chunk) {
-                    when (val outcome = processSingleMedia(media, profile, sliceStartMs)) {
+                    currentCoroutineContext().ensureActive()
+                    if (isSliceExpired(sliceStartMs, profile)) {
+                        sliceExpired = true
+                        break
+                    }
+                    if (shouldPause(profile)) {
+                        gatePaused = true
+                        break
+                    }
+
+                    val outcome = processSingleMedia(media, profile, sliceStartMs)
+                    when (outcome) {
+
                         is ItemOutcome.Done -> {
                             val result = outcome.result
                             if (result.deletesExisting) batchMediaIds.add(media.id)
@@ -232,6 +244,19 @@ class SemanticIndexingRunner @Inject constructor(
                             )
                         }
                     }
+
+                    if (isSliceExpired(sliceStartMs, profile)) {
+                        sliceExpired = true
+                        break
+                    }
+                    if (shouldPause(profile)) {
+                        gatePaused = true
+                        break
+                    }
+                    if (outcome is ItemOutcome.Done) {
+                        mlCpuController.paceAfterItem(profile)
+                    }
+
                 }
 
                 if (batchMediaIds.isNotEmpty() || statuses.isNotEmpty()) {
