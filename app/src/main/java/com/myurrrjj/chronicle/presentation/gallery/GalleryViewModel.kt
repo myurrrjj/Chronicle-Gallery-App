@@ -895,9 +895,20 @@ class GalleryViewModel @Inject constructor(
             Log.e("GalleryViewModel", "Couldn't schedule search indexing", e)
         }
     }
+    fun setActiveSharedMedia(mediaId: Long) {
+        setState {
+            if (interactionState.activeSharedMediaId == mediaId) {
+                this
+            } else {
+                copy(
+                    interactionState = interactionState.copy(activeSharedMediaId = mediaId)
+                )
+            }
+        }
+    }
+
 
     private fun navigateToDetail(mediaId: Long) {
-
         setState {
             copy(
                 interactionState = interactionState.copy(
@@ -905,7 +916,6 @@ class GalleryViewModel @Inject constructor(
                 )
             )
         }
-
         setEffect { GalleryEffect.NavigateToDetail(mediaId) }
     }
 
