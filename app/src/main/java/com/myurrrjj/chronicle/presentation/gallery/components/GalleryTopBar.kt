@@ -43,7 +43,6 @@ import androidx.compose.animation.AnimatedVisibility as MotionVisibility
 
 @OptIn(
     ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class
 )
 @Composable
 fun GalleryTopBar(

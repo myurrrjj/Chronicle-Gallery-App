@@ -2,6 +2,7 @@ package com.myurrrjj.chronicle.presentation.gallery.screens.mainGridScreen
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -15,12 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import com.myurrrjj.chronicle.presentation.gallery.components.ContextualSelectionBar
@@ -46,24 +49,30 @@ fun GalleryTopAppBar(
         animationSpec = tween(250),
         label = "MediaCount"
     )
+    val motion = MotionScheme.expressive()
+    val corner by animateDpAsState(
+        targetValue = if (selectionMode) 28.dp else 20.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Gallery bar corners"
+    )
     val containerColor by animateColorAsState(
         targetValue = if (selectionMode) {
-            colors.surfaceContainerHigh
+            lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.35f)
         } else {
-            colors.surfaceContainer
+            colors.surfaceContainerLow
         },
-        animationSpec = tween(280),
+        animationSpec = motion.defaultEffectsSpec(),
         label = "TopBarContainerColor"
     )
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(
-            bottomStart = 12.dp,
-            bottomEnd = 12.dp
+            bottomStart = corner,
+            bottomEnd = corner
         ),
         color = containerColor,
-        shadowElevation = 2.dp
+        shadowElevation = 1.dp
     ) {
         Column(
             modifier = Modifier.fillMaxWidth()

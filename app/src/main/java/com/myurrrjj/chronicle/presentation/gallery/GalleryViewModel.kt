@@ -379,10 +379,8 @@ class GalleryViewModel @Inject constructor(
         regroupJob = viewModelScope.launch {
             val (personMedia, groupings) = withContext(Dispatchers.Default) {
                 val mediaIds = faceRepository.getMediaIdsForCluster(cluster.id).toHashSet()
-
                 val media = uiState.value.contentState.masterMediaList.filter { it.id in mediaIds }
                     .toPersistentList()
-
                 media to groupMediaUseCase.groupAll(media)
             }
 

@@ -477,7 +477,6 @@ private fun <T> SettingsSegmentedCard(item: SettingItem.SegmentedOptions<T>, fir
     ) {
         SettingLabel(item)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // Keep short seek labels on one line and balance rows as text grows.
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             val minimum =
                 if (item.options.all { item.optionLabel(it).length <= 3 }) 56.dp else 80.dp

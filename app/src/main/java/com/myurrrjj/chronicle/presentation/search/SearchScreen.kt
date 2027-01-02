@@ -1,23 +1,35 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class
+)
+
 package com.myurrrjj.chronicle.presentation.search
 
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -25,36 +37,51 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,8 +124,8 @@ fun SearchScreen(
             } else {
                 emptyList()
             }
-        }.distinctUntilChanged().collect { media ->
-            viewModel.updateMedia(media)
+        }.distinctUntilChanged().collect {
+            viewModel.updateMedia(it)
         }
     }
 
@@ -106,105 +133,50 @@ fun SearchScreen(
         viewModel.effect.collect { effect ->
             when (effect) {
                 is SearchEffect.NavigateToDetail -> {
-                    val flatResults = viewModel.uiState.value.groupedResults.values.flatten()
-                    galleryViewModel.setEvent(GalleryEvent.SetSearchMediaList(flatResults))
-                    onNavigateToDetail(effect.mediaId, effect.initialSeekMs)
+                    val results = viewModel.uiState.value
+                        .groupedResults.values.flatten()
+
+                    galleryViewModel.setEvent(
+                        GalleryEvent.SetSearchMediaList(results)
+                    )
+
+                    onNavigateToDetail(
+                        effect.mediaId,
+                        effect.initialSeekMs
+                    )
                 }
 
                 SearchEffect.NavigateBack -> onNavigateBack()
             }
         }
     }
+
     DisposableEffect(Unit) {
         onDispose {
             viewModel.onGridScrollStateChanged(false)
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+    MaterialTheme(
+        motionScheme = MotionScheme.expressive()
     ) {
-        ActiveSearchContent(
-            animatedVisibilityScope = animatedVisibilityScope,
-            state = state,
-            sharedTransitionScope = sharedTransitionScope,
-            onEvent = viewModel::setEvent,
-            onNavigateBack = onNavigateBack,
-            onScrollStateChanged = viewModel::onGridScrollStateChanged
-        )
-    }
-}
-
-@Composable
-private fun IndexingOverlay(progress: Float) {
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress, animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow
-        ), label = "IndexingProgressAnimation"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-
         Box(
             modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = "Indexing",
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(36.dp)
+            ActiveSearchContent(
+                animatedVisibilityScope = animatedVisibilityScope,
+                state = state,
+                onEvent = viewModel::setEvent,
+                onNavigateBack = onNavigateBack,
+                sharedTransitionScope = sharedTransitionScope,
+                onScrollStateChanged = viewModel::onGridScrollStateChanged
             )
         }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "Preparing Smart Search...",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 420.dp)
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Organizing your memories for lightning-fast results.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 420.dp)
-        )
-
-        Spacer(modifier = Modifier.height(32.dp))
-
-        LinearProgressIndicator(
-            progress = { animatedProgress },
-            modifier = Modifier
-                .fillMaxWidth(0.6f)
-                .height(8.dp)
-                .clip(RoundedCornerShape(100)),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            strokeCap = StrokeCap.Round
-        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ActiveSearchContent(
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -214,153 +186,129 @@ private fun ActiveSearchContent(
     sharedTransitionScope: SharedTransitionScope,
     onScrollStateChanged: (Boolean) -> Unit
 ) {
-    val gridCacheWindow = remember {
-        LazyLayoutCacheWindow(aheadFraction = 0.25f, behindFraction = 0.10f)
+    val cache = remember {
+        LazyLayoutCacheWindow(
+            aheadFraction = 0.25f,
+            behindFraction = 0.10f
+        )
     }
-    val gridState = rememberLazyGridState(cacheWindow = gridCacheWindow)
-    val canClear = state.query.isNotEmpty() || state.selectedClusterIds.isNotEmpty()
+    val gridState = rememberLazyGridState(cacheWindow = cache)
+    val canClear = state.query.isNotEmpty() ||
+            state.selectedClusterIds.isNotEmpty()
+    val idle = state.query.isBlank() &&
+            state.selectedClusterIds.isEmpty()
+    val colors = MaterialTheme.colorScheme
+    val radius by animateDpAsState(
+        targetValue = if (canClear) 18.dp else 28.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "Search corners"
+    )
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        SearchBar(
-            inputField = {
-                SearchBarDefaults.InputField(
-                    query = state.query,
-                    onQueryChange = { onEvent(SearchEvent.OnQueryChanged(it)) },
-                    onSearch = { },
-                    expanded = true,
-                    onExpandedChange = { if (!it) onNavigateBack() },
-                    placeholder = { Text("Search people, photos, videos, dates...") },
-                    leadingIcon = {
-                        IconButton(onClick = onNavigateBack) {
+    SearchBar(
+        modifier = Modifier.fillMaxSize(),
+        expanded = true,
+        onExpandedChange = {
+            if (!it) onNavigateBack()
+        },
+        colors = SearchBarDefaults.colors(
+            containerColor = colors.surface,
+            dividerColor = Color.Transparent
+        ),
+        inputField = {
+            SearchBarDefaults.InputField(
+                query = state.query,
+                onQueryChange = {
+                    onEvent(SearchEvent.OnQueryChanged(it))
+                },
+                onSearch = {},
+                expanded = true,
+                onExpandedChange = {
+                    if (!it) onNavigateBack()
+                },
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .background(
+                        color = colors.surfaceContainerHigh,
+                        shape = RoundedCornerShape(radius)
+                    ),
+                placeholder = {
+                    Text(
+                        text = "Search people, photos, videos, dates...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    IconButton(
+                        onClick = onNavigateBack
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                trailingIcon = {
+                    if (canClear) {
+                        IconButton(
+                            onClick = {
+                                onEvent(SearchEvent.ClearSearch)
+                            }
+                        ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back"
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear"
                             )
                         }
-                    },
-                    trailingIcon = {
-                        if (canClear) {
-                            IconButton(onClick = { onEvent(SearchEvent.ClearSearch) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear"
-                                )
-                            }
-                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.primary
+                        )
                     }
-                )
-            },
-            expanded = true,
-            onExpandedChange = { if (!it) onNavigateBack() },
-            colors = SearchBarDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surface
-            ),
-            modifier = Modifier.fillMaxWidth()
+                }
+            )
+        }
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .navigationBarsPadding()
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            val limit = maxHeight * 0.46f
 
-                if (state.isIndexing) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Text(
-                        text = "Updating search index...",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(
-                            horizontal = 16.dp, vertical = 8.dp
-                        )
-                    )
-                } else if (state.indexingError != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = state.indexingError,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        TextButton(
-                            onClick = {
-                                onEvent(SearchEvent.RetryIndexing)
-                            }) {
-                            Text("Retry")
-                        }
-                    }
-                }
-
-                if (state.namedPeople.isNotEmpty()) {
-                    PeopleChipsRow(
-                        people = state.namedPeople,
-                        selectedIds = state.selectedClusterIds,
-                        showOnlyToggle = state.hasActivePeopleFilter,
-                        onlySelected = state.isExclusiveActive,
-                        onTogglePerson = { onEvent(SearchEvent.TogglePersonChip(it)) },
-                        onToggleOnly = { onEvent(SearchEvent.ToggleExclusiveOnly) })
-                }
-
-                if (state.ambiguousMatches.isNotEmpty()) {
-                    HomonymDisambiguationSection(
-                        matches = state.ambiguousMatches,
-                        disambiguations = state.disambiguations,
-                        onSelect = { name, id ->
-                            onEvent(SearchEvent.SelectDisambiguation(name, id))
-                        })
-                }
-
-                if (state.hasActivePeopleFilter && state.unindexedPhotoCount > 0) {
-                    Text(
-                        text = "${state.unindexedPhotoCount} items haven't been scanned for faces yet",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-
-                if (state.isSemanticActive &&
-                    state.semanticIndexing.total > 0 &&
-                    state.semanticIndexing.pending > 0
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = limit)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "Smart Search has read ${state.semanticIndexing.processed} of ${state.semanticIndexing.total} items.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { state.semanticIndexing.progressFraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(100))
-                        )
-                    }
+                    SearchFilters(
+                        state = state,
+                        onEvent = onEvent
+                    )
                 }
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
                     if (state.searchError != null) {
-                        Text(
-                            text = state.searchError,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(24.dp)
+                        SearchMessage(
+                            icon = Icons.Rounded.ErrorOutline,
+                            title = "Search failed",
+                            body = state.searchError,
+                            error = true
                         )
                     } else {
                         UniversalMediaGrid(
@@ -381,27 +329,233 @@ private fun ActiveSearchContent(
                             tabAnimatedVisibilityScope = animatedVisibilityScope,
                             albumAnimatedVisibilityScope = animatedVisibilityScope,
                             matchedTimestamps = state.matchedTimestamps,
-                            onScrollStateChanged = onScrollStateChanged,
+                            onScrollStateChanged = onScrollStateChanged
+                        )
 
+                        if (
+                            idle &&
+                            state.groupedResults.isEmpty() &&
+                            !state.isSearching
+                        ) {
+                            SearchMessage(
+                                icon = if (state.isSemanticActive) {
+                                    Icons.Rounded.AutoAwesome
+                                } else {
+                                    Icons.Rounded.Search
+                                },
+                                title = "Search your library",
+                                body = when {
+                                    state.isSemanticActive ->
+                                        "Describe a scene, like “a blue umbrella in the mountains”."
+
+                                    state.namedPeople.isNotEmpty() ->
+                                        "Pick a person above or search by date, file name or folder."
+
+                                    else ->
+                                        "Try a date, file name or folder."
+                                }
                             )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !idle &&
+                                    !state.isSearching &&
+                                    state.groupedResults.isEmpty(),
+                            enter = fadeIn(
+                                tween(
+                                    durationMillis = 180,
+                                    delayMillis = 400
+                                )
+                            ),
+                            exit = fadeOut(tween(80))
+                        ) {
+                            SearchMessage(
+                                icon = Icons.Rounded.SearchOff,
+                                title = "No matches",
+                                body = "Try fewer words or change your filters."
+                            )
+                        }
                     }
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = state.isSearching,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 32.dp)
+                            .padding(top = 12.dp),
+                        enter = fadeIn() + scaleIn(
+                            initialScale = 0.85f
+                        ),
+                        exit = fadeOut()
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(32.dp), strokeWidth = 3.dp
+                        ContainedLoadingIndicator(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics {
+                                    contentDescription = "Searching"
+                                },
+                            containerColor = colors.primaryContainer,
+                            indicatorColor = colors.onPrimaryContainer
                         )
                     }
                 }
             }
         }
+    }
+}
 
+@Composable
+private fun SearchFilters(
+    state: SearchState,
+    onEvent: (SearchEvent) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    if (state.isIndexing) {
+        SearchNotice(
+            icon = Icons.Rounded.Sync,
+            text = "Updating search index..."
+        ) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    } else if (state.indexingError != null) {
+        SearchNotice(
+            icon = Icons.Rounded.ErrorOutline,
+            text = state.indexingError,
+            error = true
+        ) {
+            TextButton(
+                onClick = {
+                    onEvent(SearchEvent.RetryIndexing)
+                }
+            ) {
+                Text(
+                    text = "Retry",
+                    color = colors.onErrorContainer
+                )
+            }
+        }
+    }
+
+    if (state.namedPeople.isNotEmpty()) {
+        PeopleChipsRow(
+            people = state.namedPeople,
+            selectedIds = state.selectedClusterIds,
+            showOnlyToggle = state.hasActivePeopleFilter,
+            onlySelected = state.isExclusiveActive,
+            onTogglePerson = {
+                onEvent(SearchEvent.TogglePersonChip(it))
+            },
+            onToggleOnly = {
+                onEvent(SearchEvent.ToggleExclusiveOnly)
+            }
+        )
+    }
+
+    if (state.ambiguousMatches.isNotEmpty()) {
+        HomonymDisambiguationSection(
+            matches = state.ambiguousMatches,
+            disambiguations = state.disambiguations,
+            onSelect = { name, id ->
+                onEvent(
+                    SearchEvent.SelectDisambiguation(name, id)
+                )
+            }
+        )
+    }
+
+    if (
+        state.hasActivePeopleFilter &&
+        state.unindexedPhotoCount > 0
+    ) {
+        SearchNotice(
+            icon = Icons.Rounded.Face,
+            text = "${state.unindexedPhotoCount} items haven't been scanned for faces yet"
+        )
+    }
+
+    val index = state.semanticIndexing
+
+    if (
+        state.isSemanticActive &&
+        index.total > 0 &&
+        index.pending > 0
+    ) {
+        val progress = animateFloatAsState(
+            targetValue = index.progressFraction,
+            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+            label = "Smart Search progress"
+        )
+
+        SearchNotice(
+            icon = Icons.Rounded.AutoAwesome,
+            text = "Smart Search has read ${index.processed} of ${index.total} items."
+        ) {
+            LinearProgressIndicator(
+                progress = { progress.value },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape),
+                trackColor = colors.surfaceContainerHighest
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchNotice(
+    icon: ImageVector,
+    text: String,
+    error: Boolean = false,
+    content: @Composable () -> Unit = {}
+) {
+    val colors = MaterialTheme.colorScheme
+
+    Surface(
+        modifier = Modifier
+            .padding(horizontal = 12.dp)
+            .fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = if (error) {
+            colors.errorContainer
+        } else {
+            colors.surfaceContainerLow
+        },
+        contentColor = if (error) {
+            colors.onErrorContainer
+        } else {
+            colors.onSurfaceVariant
+        }
+    ) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = 14.dp,
+                vertical = 10.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = if (error) {
+                        colors.onErrorContainer
+                    } else {
+                        colors.primary
+                    }
+                )
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            content()
+        }
     }
 }
 
@@ -414,39 +568,42 @@ private fun PeopleChipsRow(
     onTogglePerson: (Long) -> Unit,
     onToggleOnly: () -> Unit
 ) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         if (showOnlyToggle) {
-            item(key = "only_toggle") {
-                FilterChip(
+            Box(
+                modifier = Modifier.padding(start = 12.dp)
+            ) {
+                SearchChip(
+                    label = "Only",
                     selected = onlySelected,
-                    onClick = onToggleOnly,
-                    label = { Text("Only") },
-                    leadingIcon = if (onlySelected) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    } else null)
+                    onClick = onToggleOnly
+                )
             }
         }
-
-        items(
-            items = people, key = { it.id }) { person ->
-            val selected = person.id in selectedIds
-            FilterChip(selected = selected, onClick = { onTogglePerson(person.id) }, label = {
-                Text(
-                    text = person.name, maxLines = 1, overflow = TextOverflow.Ellipsis
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                start = if (showOnlyToggle) 8.dp else 12.dp,
+                end = 12.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(
+                items = people,
+                key = { it.id }
+            ) { person ->
+                SearchChip(
+                    label = person.name,
+                    selected = person.id in selectedIds,
+                    onClick = {
+                        onTogglePerson(person.id)
+                    },
+                    person = person
                 )
-            }, leadingIcon = {
-                PersonChipAvatar(person = person)
-            })
+            }
         }
     }
 }
@@ -458,41 +615,76 @@ private fun HomonymDisambiguationSection(
     onSelect: (String, Long?) -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp)
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         for (match in matches) {
-            val chosenId = disambiguations[match.normalizedName]
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                item(key = "label_${match.normalizedName}") {
+            key(match.normalizedName) {
+                val chosenId = disambiguations[match.normalizedName]
+
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .fillMaxWidth()
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(22.dp)
+                        )
+                        .padding(vertical = 8.dp)
+                ) {
                     Text(
                         text = "Which ${match.displayName}?",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        modifier = Modifier
+                            .padding(
+                                start = 14.dp,
+                                end = 14.dp,
+                                bottom = 4.dp
+                            )
+                            .semantics { heading() },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
-                }
 
-                item(key = "all_${match.normalizedName}") {
-                    FilterChip(
-                        selected = chosenId == null,
-                        onClick = { onSelect(match.normalizedName, null) },
-                        label = { Text("All") })
-                }
+                    LazyRow(
+                        contentPadding = PaddingValues(
+                            horizontal = 10.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(
+                            key = "all_${match.normalizedName}"
+                        ) {
+                            SearchChip(
+                                label = "All",
+                                selected = chosenId == null,
+                                onClick = {
+                                    onSelect(
+                                        match.normalizedName,
+                                        null
+                                    )
+                                }
+                            )
+                        }
 
-                items(
-                    items = match.candidates,
-                    key = { "${match.normalizedName}_${it.id}" }) { candidate ->
-                    FilterChip(
-                        selected = chosenId == candidate.id,
-                        onClick = { onSelect(match.normalizedName, candidate.id) },
-                        label = { Text("${candidate.name} (${candidate.mediaCount})") },
-                        leadingIcon = { PersonChipAvatar(person = candidate) })
+                        items(
+                            items = match.candidates,
+                            key = {
+                                "${match.normalizedName}_${it.id}"
+                            }
+                        ) { person ->
+                            SearchChip(
+                                label = "${person.name} (${person.mediaCount})",
+                                selected = chosenId == person.id,
+                                onClick = {
+                                    onSelect(
+                                        match.normalizedName,
+                                        person.id
+                                    )
+                                },
+                                person = person
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -500,53 +692,240 @@ private fun HomonymDisambiguationSection(
 }
 
 @Composable
-private fun PersonChipAvatar(person: PersonCluster) {
+private fun SearchChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    person: PersonCluster? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+
+    val radius by animateDpAsState(
+        targetValue = if (selected) 14.dp else 24.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "Chip corners"
+    )
+
+    val fill by animateColorAsState(
+        targetValue = if (selected) {
+            colors.primaryContainer
+        } else {
+            colors.surfaceContainerHigh
+        },
+        animationSpec = motion.fastEffectsSpec(),
+        label = "Chip color"
+    )
+
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(radius),
+        color = fill,
+        contentColor = if (selected) {
+            colors.onPrimaryContainer
+        } else {
+            colors.onSurface
+        },
+        modifier = Modifier.heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                start = if (person == null) 16.dp else 8.dp,
+                end = 14.dp,
+                top = 8.dp,
+                bottom = 8.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (person != null) {
+                PersonChipAvatar(person)
+            }
+
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonChipAvatar(
+    person: PersonCluster
+) {
     val context = LocalContext.current
-    val faceCropLocator = remember(context) {
+
+    val locator = remember(context) {
         FaceCropLocator(context.applicationContext)
     }
-    val cropFile = remember(person.coverMediaId, person.coverFaceIndex, person.coverEmbeddingId) {
+
+    val file = remember(
+        person.coverMediaId,
+        person.coverFaceIndex,
+        person.coverEmbeddingId
+    ) {
         val mediaId = person.coverMediaId
         val faceIndex = person.coverFaceIndex
+
         if (mediaId != null && faceIndex != null) {
-            faceCropLocator.existingCropFile(
-                mediaId = mediaId, faceIndex = faceIndex, embeddingId = person.coverEmbeddingId
+            locator.existingCropFile(
+                mediaId = mediaId,
+                faceIndex = faceIndex,
+                embeddingId = person.coverEmbeddingId
             )
         } else {
             null
         }
     }
 
-    if (cropFile != null) {
-        val request = remember(cropFile.absolutePath) {
-            ImageRequest.Builder(context).data(cropFile).size(ThumbnailSizes.FACE_CROP_PX)
+    val avatar = Modifier
+        .size(32.dp)
+        .clip(CircleShape)
+
+    if (file != null) {
+        val request = remember(file.absolutePath) {
+            ImageRequest.Builder(context)
+                .data(file)
+                .size(ThumbnailSizes.FACE_CROP_PX)
                 .memoryCacheKey(
                     ThumbnailSizes.faceCacheKey(
-                        cropFile.absolutePath, ThumbnailSizes.FACE_CROP_PX
+                        file.absolutePath,
+                        ThumbnailSizes.FACE_CROP_PX
                     )
-                ).crossfade(false).build()
+                )
+                .crossfade(false)
+                .build()
         }
+
         AsyncImage(
             model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
+            modifier = avatar
         )
     } else {
         Box(
-            modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
+            modifier = avatar.background(
+                MaterialTheme.colorScheme.secondaryContainer
+            ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.Person,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchMessage(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    error: Boolean = false,
+    extra: @Composable () -> Unit = {}
+) {
+    val colors = MaterialTheme.colorScheme
+
+    Column(
+        modifier = Modifier
+            .widthIn(max = 420.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(76.dp)
+                .background(
+                    color = if (error) {
+                        colors.errorContainer
+                    } else {
+                        colors.primaryContainer
+                    },
+                    shape = MaterialShapes.Cookie9Sided.toShape()
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(34.dp),
+                tint = if (error) {
+                    colors.onErrorContainer
+                } else {
+                    colors.onPrimaryContainer
+                }
+            )
+        }
+
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            color = colors.onSurface
+        )
+
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (error) {
+                colors.error
+            } else {
+                colors.onSurfaceVariant
+            },
+            textAlign = TextAlign.Center
+        )
+
+        extra()
+    }
+}
+
+@Composable
+private fun IndexingOverlay(
+    progress: Float
+) {
+    val animated = animateFloatAsState(
+        targetValue = progress,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "IndexingProgressAnimation"
+    )
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        SearchMessage(
+            icon = Icons.Rounded.AutoAwesome,
+            title = "Preparing Smart Search...",
+            body = "Organizing your memories for lightning-fast results."
+        ) {
+            LinearWavyProgressIndicator(
+                progress = { animated.value },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        contentDescription = "Indexing"
+                    }
             )
         }
     }
