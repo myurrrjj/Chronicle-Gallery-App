@@ -30,7 +30,7 @@ data class MlCpuProfile(
             maxThreads = maxCores.coerceAtMost(4),
             interItemDelayMs = 40L,
             videoFrameDelayMs = 30L,
-            maxSliceDurationMs = 600_000L,
+            maxSliceDurationMs = 540_000L,
             batchSize = 10,
             useGpu = false
         )

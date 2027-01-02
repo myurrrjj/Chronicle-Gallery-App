@@ -41,11 +41,17 @@ class HeavyMlLaneWorker @AssistedInject constructor(
         try {
             gate.withHeavyMlLock {
                 var outcome = RunnerOutcome.SUCCESS
-
+                val profile = mlCpuController.currentProfile()
+                val sliceBudgetMs = if (profile.maxSliceDurationMs > 0L) {
+                    profile.maxSliceDurationMs / pipelines.size
+                } else {
+                    0L
+                }
                 if (IndexingPipeline.PEOPLE in pipelines) {
                     val faceOutcome = faceIndexingRunner.run(
                         runAttemptCount = runAttemptCount,
                         trigger = trigger,
+                        sliceBudgetMs = sliceBudgetMs,
                         onProgressNotification = { _, _, _ -> }
                     )
                     outcome = worse(outcome, faceOutcome)
@@ -55,6 +61,7 @@ class HeavyMlLaneWorker @AssistedInject constructor(
                     val semanticOutcome = semanticIndexingRunner.run(
                         runAttemptCount = runAttemptCount,
                         trigger = trigger,
+                        sliceBudgetMs = sliceBudgetMs,
                         onProgressNotification = { _, _, _ -> }
                     )
                     outcome = worse(outcome, semanticOutcome)

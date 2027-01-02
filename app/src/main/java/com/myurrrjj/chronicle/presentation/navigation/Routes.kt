@@ -24,4 +24,8 @@ sealed interface Route {
     @Serializable
     data object FaceLab : Route
 
+    @Serializable
+    data object EmbeddingBench : Route
+
+
 }

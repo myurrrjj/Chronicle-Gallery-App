@@ -58,8 +58,8 @@ class FaceIndexingRunner @Inject constructor(
 
 ) {
     suspend fun run(
-        runAttemptCount: Int,
-        trigger: IndexingTrigger,
+        runAttemptCount: Int, trigger: IndexingTrigger, sliceBudgetMs: Long = 0L,
+
         onProgressNotification: suspend (text: String, processed: Int, total: Int) -> Unit
     ): RunnerOutcome {
         val startedAtMs = System.currentTimeMillis()
@@ -87,8 +87,6 @@ class FaceIndexingRunner @Inject constructor(
         }
         try {
             onProgressNotification("Preparing your library…", 0, 0)
-
-
             faceClusterer.reclusterOrphans()
             val allMedia = mediaRepository.getAllMedia().first()
             val alreadyProcessedIds = faceDao.getProcessedMediaIds().toMutableSet()
@@ -119,7 +117,12 @@ class FaceIndexingRunner @Inject constructor(
             }
 
             val cropDir = File(context.filesDir, CROP_DIR).apply { mkdirs() }
-            val profile = mlCpuController.currentProfile()
+            val baseProfile = mlCpuController.currentProfile()
+            val profile = if (sliceBudgetMs > 0L) {
+                baseProfile.copy(maxSliceDurationMs = sliceBudgetMs)
+            } else {
+                baseProfile
+            }
             val sliceStartMs = SystemClock.elapsedRealtime()
             var gatePaused = false
             var sliceExpired = false

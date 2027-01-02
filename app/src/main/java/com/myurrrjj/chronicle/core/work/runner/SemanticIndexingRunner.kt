@@ -57,6 +57,8 @@ class SemanticIndexingRunner @Inject constructor(
     suspend fun run(
         runAttemptCount: Int,
         trigger: IndexingTrigger,
+        sliceBudgetMs: Long = 0L,
+
         onProgressNotification: suspend (text: String, processed: Int, total: Int) -> Unit
     ): RunnerOutcome {
         val startedAtMs = System.currentTimeMillis()
@@ -103,7 +105,12 @@ class SemanticIndexingRunner @Inject constructor(
                 settingsRepository.setSemanticVideoKeyframeVersion(VideoKeyframeExtractor.KEYFRAME_SCHEMA_VERSION)
             }
             val pendingMedia = allMedia.filter { it.id !in alreadyProcessedIds }
-            val profile = mlCpuController.currentProfile()
+            val baseProfile = mlCpuController.currentProfile()
+            val profile = if (sliceBudgetMs > 0L) {
+                baseProfile.copy(maxSliceDurationMs = sliceBudgetMs)
+            } else {
+                baseProfile
+            }
             val sliceStartMs = SystemClock.elapsedRealtime()
             val startGeneration = settings.semanticGeneration
             total = allMedia.size

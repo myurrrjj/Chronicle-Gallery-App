@@ -47,6 +47,9 @@ import com.myurrrjj.chronicle.presentation.search.SearchScreen
 import com.myurrrjj.chronicle.presentation.search.SearchViewModel
 import com.myurrrjj.chronicle.presentation.settings.SettingsScreen
 import com.myurrrjj.chronicle.trial.DirtyTestScreen
+import com.myurrrjj.chronicle.trial.EmbeddingBenchmarkScreen
+
+//import com.myurrrjj.chronicle.trial.EmbeddingBenchmarkScreen
 
 @Suppress("EffectKeys")
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -259,6 +262,9 @@ fun GalleryNavGraph() {
             }
 
 
+            composable<Route.EmbeddingBench> {
+                EmbeddingBenchmarkScreen()
+            }
 
             composable<Route.FaceLab> { FaceSortingLabScreen() }
         }

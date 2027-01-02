@@ -70,8 +70,8 @@ android {
         create("buildPhase") {
             initWith(getByName("release"))
 
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             applicationIdSuffix = ".testRelease"
             matchingFallbacks += listOf("release")
             isDebuggable = false
