@@ -14,9 +14,13 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,8 +96,12 @@ import coil.request.ImageRequest
 import com.myurrrjj.chronicle.core.search.AmbiguousPersonMatch
 import com.myurrrjj.chronicle.core.util.FaceCropLocator
 import com.myurrrjj.chronicle.core.util.ThumbnailSizes
+import com.myurrrjj.chronicle.domain.model.MediaAsset
 import com.myurrrjj.chronicle.domain.model.PersonCluster
 import com.myurrrjj.chronicle.presentation.gallery.GalleryViewModel
+import com.myurrrjj.chronicle.presentation.gallery.components.ContextualSelectionBar
+import com.myurrrjj.chronicle.presentation.gallery.components.DetailAction
+import com.myurrrjj.chronicle.presentation.gallery.components.DetailFloatingBar
 import com.myurrrjj.chronicle.presentation.gallery.components.UniversalMediaGrid
 import com.myurrrjj.chronicle.presentation.gallery.contract.GalleryEvent
 import com.myurrrjj.chronicle.presentation.search.contract.SearchDisplayState
@@ -104,7 +112,6 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentMapOf
-import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -118,6 +125,10 @@ fun SearchScreen(
     sharedTransitionScope: SharedTransitionScope
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val activeSharedMediaId by remember(galleryViewModel) {
+        galleryViewModel.uiState.map { it.interactionState.activeSharedMediaId }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
 
     LaunchedEffect(galleryViewModel, viewModel) {
         galleryViewModel.uiState.map {
@@ -154,6 +165,7 @@ fun SearchScreen(
     DisposableEffect(Unit) {
         onDispose {
             viewModel.onGridScrollStateChanged(false)
+            viewModel.setEvent(SearchEvent.ExitSelectionMode)
         }
     }
 
@@ -171,7 +183,14 @@ fun SearchScreen(
                 onEvent = viewModel::setEvent,
                 onNavigateBack = onNavigateBack,
                 sharedTransitionScope = sharedTransitionScope,
-                onScrollStateChanged = viewModel::onGridScrollStateChanged
+                onScrollStateChanged = viewModel::onGridScrollStateChanged,
+                activeSharedMediaId = activeSharedMediaId,
+                onMediaAction = { action, media ->
+                    galleryViewModel.setEvent(GalleryEvent.PerformMediaAction(action, media))
+                    if (action == DetailAction.FAVOURITE) {
+                        viewModel.setEvent(SearchEvent.ExitSelectionMode)
+                    }
+                }
             )
         }
     }
@@ -184,7 +203,9 @@ private fun ActiveSearchContent(
     onEvent: (SearchEvent) -> Unit,
     onNavigateBack: () -> Unit,
     sharedTransitionScope: SharedTransitionScope,
-    onScrollStateChanged: (Boolean) -> Unit
+    onScrollStateChanged: (Boolean) -> Unit,
+    activeSharedMediaId: Long?,
+    onMediaAction: (DetailAction, List<MediaAsset>) -> Unit
 ) {
     val cache = remember {
         LazyLayoutCacheWindow(
@@ -194,6 +215,26 @@ private fun ActiveSearchContent(
     val gridState = rememberLazyGridState(cacheWindow = cache)
     val canClear = state.query.isNotEmpty() || state.selectedClusterIds.isNotEmpty()
     val idle = state.query.isBlank() && state.selectedClusterIds.isEmpty()
+    val displayedMedia =
+        remember(state.rankedResults, state.groupedResults, state.isRelevanceOrdered) {
+            if (state.isRelevanceOrdered) state.rankedResults
+            else state.groupedResults.values.flatten()
+        }
+    val selectedMedia = remember(displayedMedia, state.selectedMediaIds) {
+        displayedMedia.filter { it.id in state.selectedMediaIds }
+    }
+    val selectionActions = remember(selectedMedia) {
+        listOfNotNull(
+            DetailAction.SHARE,
+            DetailAction.FAVOURITE,
+            DetailAction.DELETE,
+            if (selectedMedia.none { it.isVideo }) DetailAction.COPY else null
+        )
+    }
+    val handleBack: () -> Unit = {
+        onEvent(SearchEvent.ExitSelectionMode)
+        onNavigateBack()
+    }
     val colors = MaterialTheme.colorScheme
     val radius by animateDpAsState(
         targetValue = if (canClear) 18.dp else 28.dp,
@@ -203,7 +244,7 @@ private fun ActiveSearchContent(
 
     SearchBar(
         modifier = Modifier.fillMaxWidth(), expanded = true, onExpandedChange = {
-            if (!it) onNavigateBack()
+            if (!it) handleBack()
         }, colors = SearchBarDefaults.colors(
             containerColor = colors.surface, dividerColor = Color.Transparent
         ), inputField = {
@@ -211,7 +252,7 @@ private fun ActiveSearchContent(
                 query = state.query, onQueryChange = {
                     onEvent(SearchEvent.OnQueryChanged(it))
                 }, onSearch = {}, expanded = true, onExpandedChange = {
-                    if (!it) onNavigateBack()
+                    if (!it) handleBack()
                 }, modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .background(
@@ -225,7 +266,7 @@ private fun ActiveSearchContent(
                     )
                 }, leadingIcon = {
                     IconButton(
-                        onClick = onNavigateBack
+                        onClick = handleBack
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -273,6 +314,21 @@ private fun ActiveSearchContent(
                     SearchFilters(
                         state = state, onEvent = onEvent
                     )
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.selectionMode,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        ContextualSelectionBar(
+                            selectedCount = state.selectedMediaIds.size,
+                            totalDisplayedCount = displayedMedia.size,
+                            isRangeSelectionEnabled = state.isRangeSelectionEnabled,
+                            rangeStartMediaId = state.rangeStartMediaId,
+                            onSelectAllClick = { onEvent(SearchEvent.SelectAll) },
+                            onClearSelectionClick = { onEvent(SearchEvent.ClearSelection) },
+                            onToggleRangeSelection = { onEvent(SearchEvent.ToggleRangeSelection) }
+                        )
+                    }
                 }
 
                 Box(
@@ -297,13 +353,19 @@ private fun ActiveSearchContent(
                             },
                             currentViewMode = state.currentViewMode,
                             gridState = gridState,
-                            selectionMode = false,
-                            selectedMediaIds = persistentSetOf(),
+                            selectionMode = state.selectionMode,
+                            selectedMediaIds = state.selectedMediaIds,
                             onMediaClick = {
                                 onEvent(SearchEvent.OnMediaClicked(it))
                             },
-                            onToggleSelection = {},
-                            onEnterSelectionMode = {},
+                            onToggleSelection = {
+                                onEvent(SearchEvent.ToggleMediaSelection(it))
+                            },
+                            onEnterSelectionMode = {
+                                onEvent(SearchEvent.EnterSelectionMode)
+                            },
+                            rangeStartMediaId = state.rangeStartMediaId,
+                            activeSharedMediaId = activeSharedMediaId,
                             onViewModeChanged = {
                                 onEvent(SearchEvent.ChangeViewMode(it))
                             },
@@ -367,6 +429,21 @@ private fun ActiveSearchContent(
                                 },
                             containerColor = colors.primaryContainer,
                             indicatorColor = colors.onPrimaryContainer
+                        )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.selectionMode,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp),
+                        enter = fadeIn() + slideInVertically { it / 2 },
+                        exit = fadeOut() + slideOutVertically { it / 2 }
+                    ) {
+                        DetailFloatingBar(
+                            isFavorite = false,
+                            onActionClick = { action -> onMediaAction(action, selectedMedia) },
+                            allowedActions = selectionActions
                         )
                     }
                 }

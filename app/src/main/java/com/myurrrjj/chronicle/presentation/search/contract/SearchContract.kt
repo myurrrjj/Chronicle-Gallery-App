@@ -29,6 +29,10 @@ data class SearchState(
     val groupedResults: ImmutableMap<String, ImmutableList<MediaAsset>> = persistentMapOf(),
     val rankedResults: ImmutableList<MediaAsset> = persistentListOf(),
     val isRelevanceOrdered: Boolean = false,
+    val selectionMode: Boolean = false,
+    val selectedMediaIds: ImmutableSet<Long> = persistentSetOf(),
+    val isRangeSelectionEnabled: Boolean = false,
+    val rangeStartMediaId: Long? = null,
     val namedPeople: ImmutableList<PersonCluster> = persistentListOf(),
     val selectedClusterIds: ImmutableSet<Long> = persistentSetOf(),
     val exclusiveOnly: Boolean = false,
@@ -58,6 +62,12 @@ sealed class SearchEvent : ViewEvent {
     data class OnMediaClicked(val mediaId: Long) : SearchEvent()
     object OnBackClicked : SearchEvent()
     data class ChangeViewMode(val viewMode: GalleryViewMode) : SearchEvent()
+    object EnterSelectionMode : SearchEvent()
+    object ExitSelectionMode : SearchEvent()
+    data class ToggleMediaSelection(val mediaId: Long) : SearchEvent()
+    object SelectAll : SearchEvent()
+    object ClearSelection : SearchEvent()
+    object ToggleRangeSelection : SearchEvent()
     object RetryIndexing : SearchEvent()
     data class TogglePersonChip(val clusterId: Long) : SearchEvent()
     object ToggleExclusiveOnly : SearchEvent()

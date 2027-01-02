@@ -26,6 +26,7 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -110,6 +111,7 @@ class SearchViewModel @Inject constructor(
                     )
                 }
                 searchQueryFlow.value = event.query
+                clearSelection()
             }
 
             SearchEvent.ClearSearch -> {
@@ -134,6 +136,7 @@ class SearchViewModel @Inject constructor(
                         searchError = null
                     )
                 }
+                clearSelection()
             }
 
             is SearchEvent.TogglePersonChip -> {
@@ -151,6 +154,7 @@ class SearchViewModel @Inject constructor(
                         searchError = null
                     )
                 }
+                clearSelection()
             }
 
             SearchEvent.ToggleExclusiveOnly -> {
@@ -161,6 +165,7 @@ class SearchViewModel @Inject constructor(
                         exclusiveOnly = next, searchError = null
                     )
                 }
+                clearSelection()
             }
 
             is SearchEvent.SelectDisambiguation -> {
@@ -177,13 +182,18 @@ class SearchViewModel @Inject constructor(
                         disambiguations = updated.toImmutableMap(), searchError = null
                     )
                 }
+                clearSelection()
             }
 
             is SearchEvent.OnMediaClicked -> {
-                setEffect {
-                    SearchEffect.NavigateToDetail(
-                        event.mediaId, uiState.value.matchedTimestamps[event.mediaId]
-                    )
+                if (uiState.value.selectionMode) {
+                    toggleMediaSelection(event.mediaId)
+                } else {
+                    setEffect {
+                        SearchEffect.NavigateToDetail(
+                            event.mediaId, uiState.value.matchedTimestamps[event.mediaId]
+                        )
+                    }
                 }
             }
 
@@ -197,8 +207,129 @@ class SearchViewModel @Inject constructor(
                 }
             }
 
+            SearchEvent.EnterSelectionMode -> {
+                setState {
+                    if (selectionMode) {
+                        this
+                    } else {
+                        copy(
+                            selectionMode = true,
+                            selectedMediaIds = persistentSetOf(),
+                            isRangeSelectionEnabled = false,
+                            rangeStartMediaId = null
+                        )
+                    }
+                }
+            }
+
+            SearchEvent.ExitSelectionMode -> clearSelection()
+
+            SearchEvent.ToggleRangeSelection -> {
+                setState {
+                    if (!selectionMode) {
+                        this
+                    } else {
+                        copy(
+                            isRangeSelectionEnabled = !isRangeSelectionEnabled,
+                            rangeStartMediaId = null
+                        )
+                    }
+                }
+            }
+
+            SearchEvent.SelectAll -> {
+                val allIds = displayedResultIds()
+                setState {
+                    if (!selectionMode) {
+                        this
+                    } else {
+                        copy(selectedMediaIds = allIds.toImmutableSet(), rangeStartMediaId = null)
+                    }
+                }
+            }
+
+            SearchEvent.ClearSelection -> {
+                setState {
+                    if (!selectionMode) {
+                        this
+                    } else {
+                        copy(selectedMediaIds = persistentSetOf(), rangeStartMediaId = null)
+                    }
+                }
+            }
+
+            is SearchEvent.ToggleMediaSelection -> toggleMediaSelection(event.mediaId)
+
             SearchEvent.RetryIndexing -> {
                 retryIndexing()
+            }
+        }
+    }
+
+    private fun displayedResultIds(): List<Long> {
+        val state = uiState.value
+        return if (state.isRelevanceOrdered) {
+            state.rankedResults.map { it.id }
+        } else {
+            state.groupedResults.values.flatten().map { it.id }
+        }
+    }
+
+    private fun clearSelection() {
+        setState {
+            if (!selectionMode) {
+                this
+            } else {
+                copy(
+                    selectionMode = false,
+                    selectedMediaIds = persistentSetOf(),
+                    isRangeSelectionEnabled = false,
+                    rangeStartMediaId = null
+                )
+            }
+        }
+    }
+
+    private fun toggleMediaSelection(mediaId: Long) {
+        setState {
+            if (!selectionMode) return@setState this
+            val selectedIds = selectedMediaIds.toPersistentSet()
+            val rangeStart = rangeStartMediaId
+            when {
+                mediaId in selectedIds -> copy(
+                    selectedMediaIds = selectedIds.remove(mediaId),
+                    rangeStartMediaId = if (rangeStart == mediaId) null else rangeStart
+                )
+
+                !isRangeSelectionEnabled -> copy(selectedMediaIds = selectedIds.add(mediaId))
+
+                rangeStart == null -> copy(
+                    selectedMediaIds = selectedIds.add(mediaId),
+                    rangeStartMediaId = mediaId
+                )
+
+                else -> {
+                    val orderedIds = displayedResultIds()
+                    val startIndex = orderedIds.indexOf(rangeStart)
+                    val endIndex = orderedIds.indexOf(mediaId)
+                    when {
+                        endIndex == -1 -> this
+                        startIndex == -1 -> copy(
+                            selectedMediaIds = selectedIds.add(mediaId),
+                            rangeStartMediaId = mediaId
+                        )
+
+                        else -> {
+                            val range = orderedIds.subList(
+                                minOf(startIndex, endIndex), maxOf(startIndex, endIndex) + 1
+                            )
+                            copy(
+                                selectedMediaIds = selectedIds.addAll(range),
+                                rangeStartMediaId = null
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -417,23 +548,33 @@ class SearchViewModel @Inject constructor(
                             groupMediaUseCase(ranked, viewMode)
                         }
                         setState {
+                            val validIds = ranked.mapTo(HashSet(ranked.size)) { it.id }
                             copy(
                                 groupedResults = grouped,
                                 rankedResults = persistentListOf(),
                                 isRelevanceOrdered = false,
                                 isSearching = false,
-                                matchedTimestamps = result.timestamps.toImmutableMap()
+                                matchedTimestamps = result.timestamps.toImmutableMap(),
+                                selectedMediaIds = selectedMediaIds.filter { it in validIds }
+                                    .toImmutableSet(),
+                                selectionMode = selectionMode && selectedMediaIds.any { it in validIds },
+                                rangeStartMediaId = rangeStartMediaId?.takeIf { it in validIds }
                             )
                         }
 
                     } else {
                         setState {
+                            val validIds = ranked.mapTo(HashSet(ranked.size)) { it.id }
                             copy(
                                 groupedResults = persistentMapOf(),
                                 rankedResults = ranked.toImmutableList(),
                                 isRelevanceOrdered = true,
                                 isSearching = false,
-                                matchedTimestamps = result.timestamps.toImmutableMap()
+                                matchedTimestamps = result.timestamps.toImmutableMap(),
+                                selectedMediaIds = selectedMediaIds.filter { it in validIds }
+                                    .toImmutableSet(),
+                                selectionMode = selectionMode && selectedMediaIds.any { it in validIds },
+                                rangeStartMediaId = rangeStartMediaId?.takeIf { it in validIds }
                             )
                         }
                     }

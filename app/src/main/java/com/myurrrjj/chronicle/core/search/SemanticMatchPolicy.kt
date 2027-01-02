@@ -1,10 +1,10 @@
 package com.myurrrjj.chronicle.core.search
 
 object SemanticMatchPolicy {
-    const val MIN_SCORE = .21f
+    const val MIN_SCORE = .19f
     const val RELATIVE_RATIO = 0.70f
     const val RELATIVE_GUARD_MIN_BEST = 0.35f
-    const val TOP_K = 50
+    const val TOP_K = 200
 
     fun cutoff(
         bestScore: Float, minScore: Float = MIN_SCORE, relativeGuard: Boolean = true
